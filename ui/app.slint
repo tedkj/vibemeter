@@ -1,0 +1,246 @@
+// VibeMeter's main window. Layout and drawing only; every decision is made in Rust.
+
+import { Theme, Type, TipLayer, Toast, ToastKind } from "@vibeware";
+import { AboutDialog, CheckRow } from "brand.slint";
+import { TopBar } from "topbar.slint";
+import { AppTable } from "table.slint";
+import { DetailPanel } from "detail.slint";
+import { OptionsDialog, ConfirmDialog } from "dialogs.slint";
+import { TableRow, SummaryInfo, DetailInfo, TreeRow } from "types.slint";
+
+export { TableRow, SummaryInfo, DetailInfo, TreeRow }
+
+export struct ToastItem {
+    id: int,
+    text: string,
+    kind: ToastKind,
+    action: string,
+}
+
+export component AppWindow inherits Window {
+    title: "VibeMeter";
+    icon: @image-url("../assets/app-128.png");
+    preferred-width: 1120px;
+    preferred-height: 740px;
+    min-width: 1000px;
+    min-height: 540px;
+    // The table's colour: it covers most of the window (one fill per frame, VIBEWARE.md). The
+    // bars and panels draw their own.
+    background: Theme.surface;
+    default-font-family: Type.ui;
+    default-font-size: Type.small;
+    default-font-weight: Type.regular;
+
+    in property <string> version;
+    in property <string> status-left;
+    in property <string> status-right;
+    in property <[ToastItem]> toasts;
+    in-out property <bool> about-open;
+    // About's version line and its install check (the controller's words and states).
+    in property <string> about-line;
+    in property <[CheckRow]> check-rows;
+    in property <bool> checking;
+    in property <bool> checked;
+    in-out property <bool> options-open;
+    in property <bool> confirm-open;
+    in property <string> confirm-title;
+    in property <string> confirm-body;
+    property <bool> modal: root.about-open || root.options-open || root.confirm-open;
+
+    // ---- the answer, the apps, the detail ----
+    in property <SummaryInfo> summary;
+    in property <[TableRow]> rows;
+    in property <string> table-note;
+    in property <int> sort-key: 1;
+    in property <bool> sort-asc;
+    in property <bool> show-ws: true;
+    in property <bool> show-cpu: true;
+    in property <bool> show-procs: true;
+    in property <bool> show-hist: true;
+    in property <int> scroll-to: -1;
+    in property <int> scroll-seq;
+    in property <DetailInfo> detail;
+    in property <[TreeRow]> tree;
+
+    // ---- Options ----
+    in property <int> opt-refresh: 1;
+    in property <bool> opt-windows: true;
+
+    callback toggle-theme();
+    // About: "Check this install" pressed (the controller runs it on a worker, once at a time),
+    // and the website link.
+    callback check-install();
+    callback open-site();
+    callback toast-action(int);
+    callback toast-dismissed(int);
+    callback copy-text(string) -> bool;
+    callback row-clicked(int);
+    callback row-toggled(int);
+    callback row-opened(int);
+    callback sort(int);
+    // A key nothing focused took: arrows, Enter, Escape, Delete, Ctrl+C. True when Rust used it.
+    callback key(string, bool, bool) -> bool;
+    callback chart-resized(length, length);
+    callback copy-report() -> bool;
+    callback reveal();
+    callback end-app();
+    callback end-confirmed();
+    callback end-cancelled();
+    callback option(int, int);
+    // A dialog opened or closed (the toasts behind it wait, then get their full time again).
+    callback dialogs-changed(bool);
+    // The sampler has a new frame (one wake-up per refresh).
+    callback frame-arrived();
+    changed modal => { root.dialogs-changed(root.modal); }
+
+    public function focus-table() {
+        table.focus-list();
+    }
+
+    // Keys that come up from wherever the focus is (buttons, the table).
+    keys := FocusScope {
+        focus-on-click: false;
+        // The window's key catcher is no Tab stop: a Tab past a dialog's last button must not land
+        // here, where Escape would not reach the dialog (About v2 has three stops; 2026-11-04).
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if (!root.modal && root.key(e.text, e.modifiers.control, e.modifiers.shift)) {
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            TopBar {
+                s: root.summary;
+                inert: root.modal;
+                options => { root.options-open = true; }
+                toggle-theme => { root.toggle-theme(); }
+                about => { root.about-open = true; }
+            }
+
+            table := AppTable {
+                vertical-stretch: 1;
+                rows: root.rows;
+                empty-text: root.table-note;
+                sort-key: root.sort-key;
+                sort-asc: root.sort-asc;
+                show-ws: root.show-ws;
+                show-cpu: root.show-cpu;
+                show-procs: root.show-procs;
+                show-hist: root.show-hist;
+                scroll-to: root.scroll-to;
+                scroll-seq: root.scroll-seq;
+                inert: root.modal;
+                row-clicked(i) => { root.row-clicked(i); }
+                row-toggled(i) => { root.row-toggled(i); }
+                row-opened(i) => { root.row-opened(i); }
+                sort(k) => { root.sort(k); }
+                key(t, c, s) => { root.key(t, c, s) }
+            }
+
+            DetailPanel {
+                d: root.detail;
+                tree: root.tree;
+                inert: root.modal;
+                chart-resized(w, h) => { root.chart-resized(w, h); }
+                copy-report => { root.copy-report() }
+                reveal => { root.reveal(); }
+                end-app => { root.end-app(); }
+            }
+
+            // ---- the status line ----
+            Rectangle {
+                height: 26px;
+                background: Theme.bg;
+                Rectangle { y: 0; height: 1px; background: Theme.line; }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 12px;
+                    Text {
+                        text: root.status-left;
+                        font-family: Type.mono;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: root.status-right;
+                        font-family: Type.mono;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    // Toasts, bottom right, newest at the bottom: above the detail panel when it shows. Behind
+    // an open dialog they stay on screen (under its scrim) but inert: out of the Tab order.
+    VerticalLayout {
+        x: root.width - self.width - 14px;
+        y: root.height - self.height - (root.detail.shown ? 284px : 40px);
+        width: 380px;
+        height: self.preferred-height;
+        spacing: 8px;
+        for t in root.toasts: Toast {
+            text: t.text;
+            kind: t.kind;
+            action: t.action;
+            inert: root.modal;
+            action-clicked => { root.toast-action(t.id); }
+            dismissed => { root.toast-dismissed(t.id); }
+            copy => { root.copy-text(t.text) }
+        }
+    }
+
+    if root.options-open: OptionsDialog {
+        width: root.width;
+        height: root.height;
+        refresh: root.opt-refresh;
+        show-windows: root.opt-windows;
+        col-ws: root.show-ws;
+        col-cpu: root.show-cpu;
+        col-procs: root.show-procs;
+        col-hist: root.show-hist;
+        option(k, v) => { root.option(k, v); }
+        closed => {
+            root.options-open = false;
+            root.focus-table();
+        }
+    }
+
+    if root.confirm-open: ConfirmDialog {
+        width: root.width;
+        height: root.height;
+        title: root.confirm-title;
+        body: root.confirm-body;
+        ok-text: "End app";
+        danger: true;
+        accepted => { root.end-confirmed(); }
+        cancelled => { root.end-cancelled(); }
+        copy(t) => { root.copy-text(t) }
+    }
+
+    if root.about-open: AboutDialog {
+        width: root.width;
+        height: root.height;
+        line: root.about-line;
+        rows: root.check-rows;
+        checking: root.checking;
+        checked: root.checked;
+        check => { root.check-install(); }
+        open-site => { root.open-site(); }
+        closed => {
+            root.about-open = false;
+            root.focus-table();
+        }
+    }
+
+    TipLayer {
+        width: root.width;
+        height: root.height;
+    }
+}

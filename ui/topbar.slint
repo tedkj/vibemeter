@@ -1,0 +1,165 @@
+// The bar: the mark, the answer first (what the machine's memory and CPU are doing, how many
+// apps, what browser engines cost together), then Options, Theme and About.
+
+import { Theme, Type, Icons, Chamfer, IconButton, TipArea } from "@vibeware";
+import { Brand } from "brand.slint";
+import { SummaryInfo } from "types.slint";
+
+component Tile inherits Chamfer {
+    in property <string> caption;
+    in property <string> value;
+    in property <string> sub;
+    in property <string> tooltip;
+    in property <color> value-color: Theme.ink;
+    fill: Theme.surface;
+    stroke: Theme.line;
+    height: 44px;
+    // One node per tile: "PROCESSES, 387, 4 protected".
+    accessible-role: text;
+    accessible-label: root.caption;
+    accessible-value: root.value;
+    accessible-description: root.sub;
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        spacing: 1px;
+        Text {
+            text: root.caption;
+            font-family: Type.mono;
+            font-size: Type.small;
+            color: Theme.ink-3;
+            overflow: elide;
+            accessible-role: none;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.value;
+                font-family: Type.mono;
+                font-size: Type.body;
+                font-weight: Type.strong;
+                color: root.value-color;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+            if root.sub != "": Text {
+                text: root.sub;
+                font-family: Type.mono;
+                font-size: Type.small;
+                color: Theme.ink-3;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                accessible-role: none;
+            }
+        }
+    }
+    if root.tooltip != "": TipArea { tooltip: root.tooltip; }
+}
+
+export component TopBar inherits Rectangle {
+    in property <SummaryInfo> s;
+    in property <bool> inert;
+    callback options();
+    callback toggle-theme();
+    callback about();
+    height: 64px;
+    background: Theme.bg;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 8px;
+        Brand {}
+        Rectangle { width: 8px; }
+        VerticalLayout {
+            alignment: center;
+            Tile {
+                width: 196px;
+                caption: "MEMORY IN USE";
+                value: root.s.memory;
+                sub: root.s.memory-sub;
+                tooltip: root.s.memory-tip;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Tile {
+                width: 64px;
+                caption: "APPS";
+                value: root.s.apps;
+                sub: root.s.apps-sub;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Tile {
+                width: 140px;
+                caption: "PROCESSES";
+                value: root.s.processes;
+                sub: root.s.processes-sub;
+                tooltip: root.s.processes-sub != "" ? "Protected: processes of apps whose details (path, command line) Windows does not let VibeMeter read, usually ones running as administrator. Their memory and CPU are counted." : "";
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Tile {
+                width: 136px;
+                caption: "CPU NOW";
+                value: root.s.cpu;
+                sub: root.s.cpu-sub;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Tile {
+                width: 170px;
+                caption: "BROWSER ENGINES";
+                value: root.s.engines;
+                sub: root.s.engines-sub;
+                tooltip: "Private memory of the apps with Electron, WebView2, CEF or Qt WebEngine inside, together. Browsers themselves are not counted.";
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.settings;
+                label: "Options";
+                tooltip: "Options";
+                inert: root.inert;
+                clicked => { root.options(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 1px; height: 20px; background: Theme.line; }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.theme;
+                label: "Theme";
+                tooltip: Theme.dark ? "Light theme" : "Dark theme";
+                inert: root.inert;
+                clicked => { root.toggle-theme(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.info;
+                label: "About";
+                tooltip: "About VibeMeter";
+                inert: root.inert;
+                clicked => { root.about(); }
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+}

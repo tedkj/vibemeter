@@ -1,0 +1,438 @@
+// The app table: one row per app (the Windows group as one), its processes under it when
+// expanded. Numbers right-aligned in mono; private memory with a bar against the largest row;
+// ten minutes of memory per app. One accessibility node per row (VIBEWARE.md): the texts
+// inside are not nodes.
+
+import { ListView } from "std-widgets.slint";
+import { Theme, Type, Icons, Icon, Chamfer, TipArea } from "@vibeware";
+import { TableRow } from "types.slint";
+
+// Column widths, shared by the head and the rows. History is 40 bars of 3 px (a 2 px bar and a
+// 1 px gap) plus 2 px.
+export global Cols {
+    out property <length> chev: 16px;
+    out property <length> engine: 196px;
+    out property <length> private-num: 64px;
+    out property <length> bar: 72px;
+    out property <length> ws: 84px;
+    out property <length> cpu: 52px;
+    out property <length> procs: 48px;
+    out property <length> hist: 122px;
+    out property <length> spacing: 8px;
+}
+
+// An engine tag: a small cut chip.
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> accent;
+    width: t.preferred-width + 12px;
+    height: 18px;
+    accessible-role: none;
+    Chamfer {
+        width: 100%;
+        height: 100%;
+        cut: 4px;
+        fill: transparent;
+        stroke: root.accent ? Theme.accent.with-alpha(0.6) : Theme.line-strong;
+    }
+    t := Text {
+        text: root.text;
+        font-size: Type.small;
+        color: root.accent ? Theme.accent : Theme.ink-2;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+export component Chips inherits HorizontalLayout {
+    in property <string> a;
+    in property <string> b;
+    in property <string> more;
+    in property <bool> vibeware;
+    alignment: start;
+    spacing: 4px;
+    if root.a != "": VerticalLayout {
+        alignment: center;
+        Chip { text: root.a; accent: root.vibeware; }
+    }
+    if root.b != "": VerticalLayout {
+        alignment: center;
+        Chip { text: root.b; }
+    }
+    if root.more != "": Text {
+        text: root.more;
+        font-family: Type.mono;
+        font-size: Type.small;
+        color: Theme.ink-3;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+component Cell inherits Text {
+    font-family: Type.mono;
+    font-size: Type.small;
+    color: Theme.ink-2;
+    horizontal-alignment: right;
+    vertical-alignment: center;
+    overflow: elide;
+    accessible-role: none;
+}
+
+component AppLine inherits Rectangle {
+    in property <TableRow> item;
+    in property <bool> show-ws;
+    in property <bool> show-cpu;
+    in property <bool> show-procs;
+    in property <bool> show-hist;
+    callback clicked();
+    callback toggled();
+    // A double-click: its two clicks have already selected and let go, so it says "open".
+    callback opened();
+    height: Theme.row-h;
+    accessible-role: list-item;
+    accessible-label: root.item.a11y-label;
+    accessible-description: root.item.a11y;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.item.selected;
+    accessible-expandable: root.item.expandable;
+    accessible-expanded: root.item.expanded;
+    accessible-action-default => { root.clicked(); }
+    accessible-action-expand => { root.toggled(); }
+
+    property <bool> process: root.item.kind == 2;
+    background: root.item.selected ? Theme.accent-soft : ta.has-hover ? Theme.surface-2 : transparent;
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        double-clicked => {
+            if (root.item.expandable) {
+                root.opened();
+            }
+        }
+    }
+    if root.item.selected: Rectangle {
+        x: 0;
+        width: 2px;
+        background: Theme.accent;
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: Cols.spacing;
+        // The disclosure chevron (its own click target: the row's click selects).
+        Rectangle {
+            width: Cols.chev;
+            if root.item.expandable: Icon {
+                y: (parent.height - self.height) / 2;
+                path: root.item.expanded ? Icons.chevron-down : Icons.chevron-right;
+                tint: Theme.ink-3;
+            }
+            if root.item.expandable: TouchArea {
+                clicked => { root.toggled(); }
+            }
+        }
+        // App: name, then a quiet note. Process: indented, its name and PID.
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            min-width: 120px;
+            padding-left: root.process ? 14px : 0px;
+            spacing: 8px;
+            Text {
+                text: root.item.name;
+                font-family: root.process ? Type.mono : Type.ui;
+                font-size: Type.small;
+                color: root.item.quiet ? Theme.ink-3 : root.process ? Theme.ink-2 : Theme.ink;
+                vertical-alignment: center;
+                overflow: elide;
+                // As wide as its text (the note follows it), narrower only when the column is.
+                min-width: min(self.preferred-width, 60px);
+                max-width: self.preferred-width;
+                horizontal-stretch: 1;
+                accessible-role: none;
+            }
+            if root.item.note != "": Text {
+                text: root.item.note;
+                font-family: root.process ? Type.mono : Type.ui;
+                font-size: Type.small;
+                color: Theme.ink-3;
+                vertical-alignment: center;
+                overflow: elide;
+                min-width: min(self.preferred-width, 40px);
+                horizontal-stretch: 0;
+                accessible-role: none;
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        // Engine chips (apps) or the process's role.
+        Rectangle {
+            width: Cols.engine;
+            clip: true;
+            if !root.process: Chips {
+                width: parent.width;
+                height: parent.height;
+                a: root.item.tag-a;
+                b: root.item.tag-b;
+                more: root.item.tag-more;
+                vibeware: root.item.vibeware;
+            }
+            if root.process: Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.item.role;
+                font-size: Type.small;
+                color: Theme.ink-3;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+        // Private memory: the number, then the bar.
+        Cell {
+            width: Cols.private-num;
+            text: root.item.private;
+            color: root.item.quiet ? Theme.ink-3 : root.process ? Theme.ink-2 : Theme.ink;
+        }
+        Rectangle {
+            width: Cols.bar;
+            Rectangle {
+                x: 0;
+                y: (parent.height - 4px) / 2;
+                height: 4px;
+                width: Math.max(root.item.bar > 0 ? 1px : 0px, Math.round(root.item.bar * Cols.bar / 1px) * 1px);
+                background: root.item.selected ? Theme.accent : root.process ? Theme.line-strong : Theme.ink-3;
+            }
+        }
+        if root.show-ws: Cell { width: Cols.ws; text: root.item.working-set; }
+        if root.show-cpu: Cell { width: Cols.cpu; text: root.item.cpu; color: Theme.ink; }
+        if root.show-procs: Cell { width: Cols.procs; text: root.item.procs; color: Theme.ink-3; }
+        // The sparkline: the path is in pixels of a 120 x 26 box, so every bar is on the grid.
+        if root.show-hist: Rectangle {
+            width: Cols.hist;
+            Path {
+                x: parent.width - 120px;
+                width: 120px;
+                height: 26px;
+                viewbox-x: 0;
+                viewbox-y: 0;
+                viewbox-width: 120;
+                viewbox-height: 26;
+                commands: root.item.spark;
+                fill: root.item.selected ? Theme.accent : Theme.ink-3;
+            }
+        }
+    }
+}
+
+// A column head that sorts: a Tab stop, Enter or Space sorts (as in VibeFTP's panes).
+component SortHead inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> asc;
+    in property <bool> right;
+    in property <bool> inert;
+    in property <string> tooltip;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: "Sort by " + root.text;
+    accessible-description: root.tooltip;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+    border-width: fs.has-focus ? 1px : 0;
+    border-color: Theme.focus;
+    fs := FocusScope {
+        focus-on-tab-navigation: !root.inert;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (!root.inert && (e.text == Key.Return || e.text == " ")) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        alignment: root.right ? end : start;
+        spacing: 2px;
+        if root.active && root.right: VerticalLayout {
+            alignment: center;
+            Icon { path: root.asc ? Icons.chevron-up : Icons.chevron-down; tint: Theme.ink-3; }
+        }
+        Text {
+            text: root.text;
+            font-family: Type.mono;
+            font-size: Type.small;
+            color: sta.has-hover || root.active ? Theme.ink-2 : Theme.ink-3;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        if root.active && !root.right: VerticalLayout {
+            alignment: center;
+            Icon { path: root.asc ? Icons.chevron-up : Icons.chevron-down; tint: Theme.ink-3; }
+        }
+    }
+    sta := TipArea {
+        tooltip: root.tooltip;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Head inherits Text {
+    font-family: Type.mono;
+    font-size: Type.small;
+    color: Theme.ink-3;
+    vertical-alignment: center;
+    accessible-role: none;
+}
+
+export component AppTable inherits Rectangle {
+    in property <[TableRow]> rows;
+    in property <string> empty-text;
+    in property <int> sort-key;     // 0 name, 1 private, 2 working set, 3 CPU, 4 processes
+    in property <bool> sort-asc;
+    in property <bool> show-ws: true;
+    in property <bool> show-cpu: true;
+    in property <bool> show-procs: true;
+    in property <bool> show-hist: true;
+    in property <int> scroll-to: -1;
+    // Bumped when `scroll-to` should be brought into view.
+    in property <int> scroll-seq;
+    in property <bool> inert;
+    callback row-clicked(int);
+    callback row-toggled(int);
+    callback row-opened(int);
+    callback sort(int);
+    callback key(string, bool, bool) -> bool;
+
+    public function focus-list() {
+        fs.focus();
+    }
+
+    changed scroll-seq => { later.running = true; }
+    // Deferred a tick: the list lays new rows out first (VIBEWARE.md).
+    later := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if (root.scroll-to >= 0) {
+                let top = root.scroll-to * Theme.row-h;
+                if (top < -list.content-y) {
+                    list.content-y = -top;
+                } else if (top + Theme.row-h > -list.content-y + list.visible-height) {
+                    list.content-y = -(top + Theme.row-h - list.visible-height);
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        Rectangle {
+            height: 24px;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: Cols.spacing;
+                Rectangle { width: Cols.chev; }
+                SortHead {
+                    horizontal-stretch: 1;
+                    min-width: 120px;
+                    text: "APP";
+                    active: root.sort-key == 0;
+                    asc: root.sort-asc;
+                    inert: root.inert;
+                    clicked => { root.sort(0); }
+                }
+                Head { width: Cols.engine; text: "ENGINE"; }
+                SortHead {
+                    width: Cols.private-num + Cols.spacing + Cols.bar;
+                    text: "PRIVATE";
+                    tooltip: "Private bytes: the memory committed to the app's processes alone";
+                    active: root.sort-key == 1;
+                    asc: root.sort-asc;
+                    inert: root.inert;
+                    clicked => { root.sort(1); }
+                }
+                if root.show-ws: SortHead {
+                    width: Cols.ws;
+                    text: "WORKING SET";
+                    tooltip: "The app's memory that is in RAM right now, shared pages included";
+                    right: true;
+                    active: root.sort-key == 2;
+                    asc: root.sort-asc;
+                    inert: root.inert;
+                    clicked => { root.sort(2); }
+                }
+                if root.show-cpu: SortHead {
+                    width: Cols.cpu;
+                    text: "CPU %";
+                    tooltip: "Share of all cores since the last refresh";
+                    right: true;
+                    active: root.sort-key == 3;
+                    asc: root.sort-asc;
+                    inert: root.inert;
+                    clicked => { root.sort(3); }
+                }
+                if root.show-procs: SortHead {
+                    width: Cols.procs;
+                    text: "PROCS";
+                    tooltip: "Processes";
+                    right: true;
+                    active: root.sort-key == 4;
+                    asc: root.sort-asc;
+                    inert: root.inert;
+                    clicked => { root.sort(4); }
+                }
+                if root.show-hist: Head { width: Cols.hist; text: "10 MIN"; horizontal-alignment: right; }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            fs := FocusScope {
+                accessible-role: AccessibleRole.list;
+                accessible-label: "Apps";
+                focus-on-tab-navigation: !root.inert;
+                key-pressed(e) => {
+                    if (root.key(e.text, e.modifiers.control, e.modifiers.shift)) {
+                        return accept;
+                    }
+                    reject
+                }
+                list := ListView {
+                    for r in root.rows: AppLine {
+                        item: r;
+                        show-ws: root.show-ws;
+                        show-cpu: root.show-cpu;
+                        show-procs: root.show-procs;
+                        show-hist: root.show-hist;
+                        clicked => {
+                            fs.focus();
+                            root.row-clicked(r.index);
+                        }
+                        toggled => {
+                            fs.focus();
+                            root.row-toggled(r.index);
+                        }
+                        opened => {
+                            fs.focus();
+                            root.row-opened(r.index);
+                        }
+                    }
+                }
+            }
+            if root.rows.length == 0 && root.empty-text != "": Text {
+                text: root.empty-text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                font-size: Type.small;
+                color: Theme.ink-3;
+            }
+        }
+    }
+}

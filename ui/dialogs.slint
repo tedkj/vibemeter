@@ -1,0 +1,106 @@
+// The app's dialogs: Options, and the question before End app.
+
+import { Theme, Type, Button, ButtonKind, Checkbox, CopyButton, Dialog, Segmented } from "@vibeware";
+
+export component OptionsDialog {
+    in property <int> refresh;
+    in property <bool> show-windows;
+    in property <bool> col-ws;
+    in property <bool> col-cpu;
+    in property <bool> col-procs;
+    in property <bool> col-hist;
+    // kind: 0 refresh (index), 1 Windows group, 2 working set, 3 CPU, 4 processes, 5 history.
+    callback option(int, int);
+    callback closed();
+    callback opening();
+    Dialog {
+        width: root.width;
+        height: root.height;
+        title: "Options";
+        dialog-width: 420px;
+        scrim-cancels: true;
+        opening => { root.opening(); }
+        cancelled => { root.closed(); }
+        accepted => { root.closed(); }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: "Refresh every";
+                font-size: Type.small;
+                color: Theme.ink-2;
+                vertical-alignment: center;
+            }
+            Segmented {
+                label: "Refresh every";
+                options: ["1 s", "2 s", "5 s"];
+                selected: root.refresh;
+                controlled: true;
+                changed(i) => { root.option(0, i); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Text {
+            text: "While the window is focused and sorted by CPU it refreshes every second.";
+            wrap: word-wrap;
+            font-size: Type.small;
+            color: Theme.ink-3;
+        }
+        Checkbox {
+            text: "Show the Windows group (system processes and services)";
+            checked: root.show-windows;
+            controlled: true;
+            toggled(v) => { root.option(1, v ? 1 : 0); }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "Columns";
+                font-size: Type.small;
+                color: Theme.ink-2;
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                Checkbox { text: "Working set"; checked: root.col-ws; controlled: true; toggled(v) => { root.option(2, v ? 1 : 0); } }
+                Checkbox { text: "CPU"; checked: root.col-cpu; controlled: true; toggled(v) => { root.option(3, v ? 1 : 0); } }
+                Checkbox { text: "Processes"; checked: root.col-procs; controlled: true; toggled(v) => { root.option(4, v ? 1 : 0); } }
+                Checkbox { text: "History"; checked: root.col-hist; controlled: true; toggled(v) => { root.option(5, v ? 1 : 0); } }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            Button { text: "Close"; kind: ButtonKind.primary; clicked => { root.closed(); } }
+        }
+    }
+}
+
+// A question with one way forward and one back. Enter only presses the focused button: a stray
+// Enter never ends anything.
+export component ConfirmDialog {
+    in property <string> title;
+    in property <string> body;
+    in property <string> ok-text: "OK";
+    in property <bool> danger;
+    callback accepted();
+    callback cancelled();
+    callback opening();
+    callback copy(string) -> bool;
+
+    Dialog {
+        width: root.width;
+        height: root.height;
+        title: root.title;
+        dialog-width: 440px;
+        enter-accepts: false;
+        opening => { root.opening(); }
+        cancelled => { root.cancelled(); }
+        Text { text: root.body; wrap: word-wrap; font-size: Type.small; color: Theme.ink-2; }
+        HorizontalLayout {
+            spacing: 8px;
+            CopyButton { caption: "Copy"; copy => { root.copy(root.title + "\n\n" + root.body) } }
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: "Cancel"; kind: ButtonKind.ghost; clicked => { root.cancelled(); } }
+            Button { text: root.ok-text; kind: root.danger ? ButtonKind.danger : ButtonKind.primary; clicked => { root.accepted(); } }
+        }
+    }
+}

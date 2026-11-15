@@ -1,0 +1,85 @@
+// The rows and records Rust hands the window. Every string is formatted in Rust; the .slint files
+// only lay them out.
+
+// One row of the app table: an app, the Windows group, or (under an expanded one) a process.
+export struct TableRow {
+    index: int,           // its place in the table
+    kind: int,            // 0 an app, 1 the Windows group, 2 a process of the row above
+    name: string,
+    note: string,         // after the name, quiet: "2 instances", "system and services", "PID 1234"
+    tag-a: string,        // engine chips (app rows), the first two...
+    tag-b: string,
+    tag-more: string,     // ...and "+1" for the rest
+    vibeware: bool,       // tag-a is the VibeWare chip
+    role: string,         // process rows: "renderer", "utility: network", a service's name
+    private: string,
+    bar: float,           // private memory against the largest row, 0..1 (whole pixels of the bar)
+    working-set: string,
+    cpu: string,
+    procs: string,
+    spark: string,        // ten minutes of private memory: 40 bars in a 120 x 26 box (path commands)
+    expandable: bool,
+    expanded: bool,
+    selected: bool,
+    quiet: bool,          // its details cannot be read ("protected")
+    a11y-label: string,
+    a11y: string,         // what a screen reader says about the row
+}
+
+export struct SummaryInfo {
+    ready: bool,
+    memory: string,
+    memory-sub: string,
+    memory-tip: string,
+    apps: string,
+    apps-sub: string,
+    processes: string,
+    processes-sub: string,
+    cpu: string,
+    cpu-sub: string,
+    engines: string,
+    engines-sub: string,
+}
+
+export struct DetailInfo {
+    shown: bool,
+    name: string,
+    tag-a: string,
+    tag-b: string,
+    tag-more: string,
+    vibeware: bool,
+    about: string,        // "4.46.101 · Slack Technologies Inc."
+    path: string,
+    private: string,
+    working-set: string,
+    cpu: string,          // "2.4 % · 38 % of one core"
+    procs: string,
+    threads: string,
+    handles: string,
+    started: string,
+    can-end: bool,
+    end-tip: string,      // why End app is not offered
+    has-path: bool,
+    // The chart, in pixels of its own box (Rust knows its size through `chart-resized`).
+    grid: string,
+    area: string,
+    line: string,
+    y-top: string,
+    y-mid: string,
+    y-top-at: length,
+    y-mid-at: length,
+    x-left: string,
+    empty: string,
+}
+
+// One process of the selected app's tree.
+export struct TreeRow {
+    depth: int,
+    name: string,
+    pid: string,
+    private: string,
+    cpu: string,
+    role: string,
+    quiet: bool,
+    a11y: string,
+}
