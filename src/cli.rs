@@ -164,7 +164,8 @@ const START: Cmd = Cmd {
     examples: &["start watch --for 8h --app teams --samples C:\\Temp\\teams.csv"],
     result: "summary; run { id, file, pid, pid_started (the process's start, ms since 1970: with pid it names the process), from, to } (from and to as planned). start answers only once the background copy holds its place, so ok means the watch has begun.",
     notes: &[
-        "A background copy of VibeMeter-cli.exe does the watch (no window, not tied to the caller). Its file holds the watch's document (as watch answers, plus state (waiting | running | done | stopped | failed) and run), rewritten whole at least every 5 seconds. Run files live in the app's runs folder (or at start's --out) and go after 30 days.",
+        "A background copy of VibeMeter-cli.exe does the watch (no window, not tied to the caller). Its file holds the watch's document (as watch answers, plus state (waiting | running | done | stopped | failed) and run), rewritten whole at least every 5 seconds. Run files live in the app's runs folder (or at start's --out) and go after 30 days. A link at VibeMeter's own runs folder refuses background runs.",
+        "While a run is going its file is replaced whole now and then: a reader that finds it missing for an instant should try once more.",
         "At most 4 runs go on at once: at the cap start is refused with error busy (state cap) and the live run ids in error.items.",
         "The background copy is a process too: it is counted as its own app (VibeMeter, by its key), not inside the caller's. It records nothing before it holds its place (with --app it samples once before, only to know which apps those are).",
     ],
@@ -207,6 +208,8 @@ const DETACHED: Cmd = Cmd {
 const STATES: &[&str] = &[
     "samples_cut", "not_finished", "not_run_file", "no_such_app", "ended_unfinished", "waiting", "running", "done", "stopped", "failed", "gone", "cap", "live_run", "relative_place", "bad_body", "bad_name", "bad_config", "bad_settle", "ended_at_start", "lock_broken", "slot_broken", "moved",
     "needs_admin", "not_begun", "not_ended", "not_ours", "not_prepared", "other_build", "pending", "place_refused", "place_unpinned", "record_broken",
+    // The guard's walk words (`cli_guard::WALK_STATES`): the runs folder refused.
+    "network", "odd_name", "placeholder", "too_deep",
 ];
 
 /// VibeMeter's command line as `cli_core` takes it.
@@ -375,6 +378,8 @@ fn from_refusal(r: cli_runs::Refusal) -> Failure {
     f.state = r.state.as_deref().and_then(word);
     f.detail = r.detail;
     f.items = r.items.into_iter().map(J::from).collect();
+    // The thing refused, named (a copy's `--app` that stood for no app, carried back to `start`).
+    f.value = r.value;
     f
 }
 
@@ -427,6 +432,9 @@ fn refused_copy(args: &[OsString], f: &Failure, _doc: &str) {
     let mut r = cli_runs::Refusal::new(f.code, "The background run did not begin.");
     if let Some(s) = f.state {
         r = r.state(s);
+    }
+    if let Some(v) = &f.value {
+        r = r.value(v.as_str());
     }
     cli_runs::refuse_start(&cli_runs::Config::new("vibemeter", dir, CHILD), id, &r);
 }
@@ -597,7 +605,7 @@ fn body(l: Line, call: &Call, svc: &Services) -> Outcome<J> {
         Line::Detached { id, file, args } => return detached(id, file, &args, call, svc),
         Line::Status(arg) => status(&arg, svc),
         Line::Stop(id) => return stop(&id, svc),
-        Line::Runs(limit) => Ok(runs(limit, svc)),
+        Line::Runs(limit) => runs(limit, svc),
     };
     match r {
         Ok(j) => Outcome::ok(j),
@@ -1674,6 +1682,10 @@ fn detached(id: String, file: PathBuf, a: &WatchArgs, call: &Call, svc: &Service
             if let Some(s) = f.state {
                 r = r.state(s);
             }
+            // The app name that stood for no app (no_such_app), so start can name it.
+            if let Some(v) = &f.value {
+                r = r.value(v.as_str());
+            }
             cli_runs::refuse_start(&cfg, &id, &r);
             return Outcome::fail(f);
         }
@@ -1943,11 +1955,13 @@ fn stop_said(state: Option<&str>) -> String {
     }
 }
 
-fn runs(limit: usize, svc: &Services) -> J {
+/// The runs, newest first. A runs folder refused (a link at it or at the data folder, a share, ...)
+/// is that refusal, never "no runs"; one that is simply not there is no runs.
+fn runs(limit: usize, svc: &Services) -> Result<J, Failure> {
     let cfg = svc.runs_config();
     let mut going = 0;
     let host = RunHost { svc };
-    let listing = cli_runs::list(&cfg, &host, limit, |id, file, run, held| {
+    let listing = cli_runs::list_checked(&cfg, &host, limit, |id, file, run, held| {
         // A going run whose copy is gone is settled as it is listed (`settle_dead`: failed).
         let rewritten = run.stale(held) && run.pid.is_some() && matches!(settle_dead(&cfg, &host, id), Some(cli_runs::Settle::Rewritten(_)));
         let run = if rewritten { cli_runs::read_run(&cfg, &host, file).ok()? } else { run };
@@ -1955,10 +1969,10 @@ fn runs(limit: usize, svc: &Services) -> J {
         let r = Report::from_value(&run.doc, &cfg).filter(|r| r.run.as_ref().is_some_and(|m| m.id == id))?;
         going += usize::from(run.going && !stale);
         Some(obj! { "id" => id, "file" => core::lossy_os(shown_place(file, svc).as_os_str()).0, "state" => r.state.map(RunState::word), "stale" => stale, "from" => r.from.as_str(), "to" => r.to.as_str(), "apps" => r.rows.len(), "summary" => r.summary() })
-    });
+    })?;
     let summary = match (listing.total, listing.rows.len()) {
         (0, _) => "There are no runs.".to_string(),
         (t, n) => format!("{t} run{}; the newest {n} listed, {going} of them going on.", if t == 1 { "" } else { "s" }),
     };
-    J::result(summary, vec![("runs", J::Arr(listing.rows)), ("runs_total", J::from(listing.total)), ("more", J::from(listing.more)), ("skipped", J::from(listing.skipped))])
+    Ok(J::result(summary, vec![("runs", J::Arr(listing.rows)), ("runs_total", J::from(listing.total)), ("more", J::from(listing.more)), ("skipped", J::from(listing.skipped))]))
 }
