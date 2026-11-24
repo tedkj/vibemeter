@@ -36,7 +36,35 @@ pub struct AppStat {
     /// The earliest root's start (FILETIME).
     pub started: u64,
     /// Why End app is not offered, or None when it is.
-    pub keep: Option<&'static str>,
+    pub keep: Option<Keep>,
+}
+
+/// Why End app is not offered for an app: the window says it in words (`sentence`), the command
+/// line as a code word (`cli::end_word`), so a script never gets a sentence that tells a person
+/// what to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    /// The Windows group: Windows' own processes and services.
+    WindowsGroup,
+    /// It holds the measuring process itself: the VibeMeter window, or (from the command line)
+    /// the command line, which Windows counts inside the app that started it (a terminal).
+    Itself,
+    /// It holds a process Windows marks critical, or a session-0 (service) process.
+    Critical,
+    /// Windows Explorer: the desktop and the taskbar.
+    Explorer,
+}
+
+impl Keep {
+    /// The window's words for it (End app's tip), unchanged.
+    pub fn sentence(self) -> &'static str {
+        match self {
+            Keep::WindowsGroup => "Windows' own processes and services are not ended from here",
+            Keep::Itself => "This is VibeMeter itself: close its window instead",
+            Keep::Critical => "It includes a process Windows needs to keep running",
+            Keep::Explorer => "Windows Explorer is the desktop and the taskbar",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -166,19 +194,19 @@ pub struct Meter {
 }
 
 /// Exes whose apps End app never ends, with why.
-fn keep_why(a: &AppStat, procs: &[Proc], own_pid: u32, windows_dir: &str) -> Option<&'static str> {
+fn keep_why(a: &AppStat, procs: &[Proc], own_pid: u32, windows_dir: &str) -> Option<Keep> {
     if a.windows {
-        return Some("Windows' own processes and services are not ended from here");
+        return Some(Keep::WindowsGroup);
     }
     let ps = || a.members.iter().map(|&i| &procs[i]);
     if ps().any(|p| p.pid == own_pid) {
-        return Some("This is VibeMeter itself: close its window instead");
+        return Some(Keep::Itself);
     }
     if ps().any(|p| p.critical || p.session == 0) {
-        return Some("It includes a process Windows needs to keep running");
+        return Some(Keep::Critical);
     }
     if a.roots.iter().any(|&r| procs[r].name.eq_ignore_ascii_case("explorer.exe") && group::in_windows(&procs[r], windows_dir)) {
-        return Some("Windows Explorer is the desktop and the taskbar");
+        return Some(Keep::Explorer);
     }
     None
 }

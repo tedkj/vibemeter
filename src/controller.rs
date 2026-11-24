@@ -1255,7 +1255,7 @@ impl App {
                 format!("{when} ({} ago)", format::age(ago))
             }),
             can_end: a.keep.is_none(),
-            end_tip: s(a.keep.unwrap_or("")),
+            end_tip: s(a.keep.map_or("", crate::sample::Keep::sentence)),
             has_path: a.path.is_some(),
             ..DetailInfo::default()
         };

@@ -5,6 +5,10 @@
 //! words; `controller` ties it to the window, which only lays out and draws.
 
 pub mod check;
+pub mod cli;
+pub mod cli_core;
+pub mod cli_guard;
+pub mod cli_runs;
 pub mod controller;
 pub mod fake;
 pub mod format;
