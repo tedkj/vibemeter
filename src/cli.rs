@@ -249,9 +249,9 @@ pub type Spawn = Box<dyn Fn(&[OsString], &Path) -> Result<cli_runs::Process, Str
 
 /// What the commands need from the outside world; the tests hand in fakes.
 pub struct Services {
-    /// A new sampler of every process (`procs::System::for_report`: every module list and exe
-    /// file read at once, as `--report`; cached per exe, so later samples cost what the window's
-    /// do). The tests' scripted system in the tests.
+    /// A new sampler of every process (`procs::System::for_companion`: every module list and exe
+    /// file read at once, as `--report`, each exe's version info through the guard; cached per
+    /// exe, so later samples cost what the window's do). The tests' scripted system in the tests.
     pub source: Box<dyn Fn() -> Box<dyn Source>>,
     /// Let `ms` pass (a sleep; the tests move their clock).
     pub pause: Box<dyn Fn(u64)>,
@@ -285,7 +285,7 @@ impl Services {
     pub fn system(paths: crate::host::Paths) -> Services {
         let elevated = guard::elevation();
         Services {
-            source: Box::new(|| Box::new(crate::procs::System::for_report())),
+            source: Box::new(|| Box::new(crate::procs::System::for_companion())),
             pause: Box::new(|ms| std::thread::sleep(std::time::Duration::from_millis(ms))),
             now_ms: Box::new(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)),
             offset: core::local_offset_min,

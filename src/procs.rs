@@ -309,6 +309,9 @@ pub struct System {
     /// `--report`: one shot, so every module list and exe file is read at once (no per-sample
     /// caps), or its ENGINE column and names would be mostly missing.
     all_at_once: bool,
+    /// The command line's sampler (`for_companion`): an exe's version info is read through the
+    /// guard (`win::version_info_guarded`), never by the process's path text. The window's is not.
+    guarded: bool,
 }
 
 impl Default for System {
@@ -332,6 +335,7 @@ impl System {
             service_pids: HashSet::new(),
             size_hint: 256 * 1024,
             all_at_once: false,
+            guarded: false,
         }
     }
 
@@ -339,6 +343,12 @@ impl System {
     /// a report is one shot). Modules still only in processes at least 3 s old.
     pub fn for_report() -> System {
         System { all_at_once: true, ..System::new() }
+    }
+
+    /// For the command line: `for_report`, with each exe's version info read through the guard
+    /// (B-Meter-1: `win::version_info_guarded`, nothing followed).
+    pub fn for_companion() -> System {
+        System { guarded: true, ..System::for_report() }
     }
 
     fn now_ms(&self) -> u64 {
@@ -353,7 +363,13 @@ impl System {
         if let Some(v) = self.versions.get(&key) {
             return Ok(v.clone());
         }
-        let v = if win::is_local(path) { win::version_info(std::path::Path::new(exe))?.map(Arc::new) } else { None };
+        let v = if self.guarded {
+            win::version_info_guarded(std::path::Path::new(exe))?.map(Arc::new)
+        } else if win::is_local(path) {
+            win::version_info(std::path::Path::new(exe))?.map(Arc::new)
+        } else {
+            None
+        };
         self.versions.insert(key, v.clone());
         Ok(v)
     }
@@ -938,8 +954,6 @@ mod win {
     /// The exe's version strings in its own first language (US English as a fallback).
     /// `Err` when it could not be read now (unknown, tried again).
     pub fn version_info(path: &std::path::Path) -> Result<Option<Version>, ()> {
-        use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
-        let w = wide_path(path);
         // The version calls say "no version info" (ERROR_RESOURCE_DATA_NOT_FOUND) also for a
         // file they could not open: whether it can be opened is asked first.
         {
@@ -948,6 +962,60 @@ mod win {
                 return if e.raw_os_error().is_some_and(|c| not_there(c as u32)) { Ok(None) } else { Err(()) };
             }
         }
+        read_version(&wide_path(path))
+    }
+
+    /// The command line's route to an exe's version info (B-Meter-1): the image path judged by
+    /// the guard first (the path rule with no server known: a share or a device is never read;
+    /// then walked from its drive down, each step opened relative to the one above it, a junction
+    /// onto a local disk judged by its target, a symbolic link, a network drive or a cloud
+    /// placeholder refused), the file opened once by its folder's handle as itself (a link of any
+    /// kind refused, never followed) and its volume and file index taken; then the version calls
+    /// on the WALKED verbatim path (the names as stored, never the process's text: they take a
+    /// path only, and the app has no reader of its own for an open handle); then the name opened
+    /// again as itself through the same folder handle, which must be the same file (volume and
+    /// index), or the read is thrown away (unknown, tried again). The process's own image has no
+    /// identity its handle gives cheaply (`QueryFullProcessImageNameW`, `GetMappedFileNameW` give
+    /// names), so the file at the image's name is what is judged: an exe renamed while running
+    /// with a link put in its place is refused; a plain file put there is read as that file. The
+    /// version calls may also read a language resource (`<lang>\<exe>.mui`) beside the exe, by
+    /// name, which nothing here judged.
+    pub fn version_info_guarded(exe: &std::path::Path) -> Result<Option<Version>, ()> {
+        use crate::cli_guard::{self as guard, ReadRefusal, WalkRefusal};
+        let Ok(c) = guard::check_path(exe, std::path::Path::new(""), &guard::NoPlaces) else { return Ok(None) };
+        let walked = match guard::walk(&c, guard::WalkRules { junctions: true, placeholder_folders: false }) {
+            Ok(w) if !w.is_folder() => w,
+            Ok(_) | Err(WalkRefusal::Missing { .. }) => return Ok(None),
+            // Windows' own refusal at a step (access denied, in use): unknown, tried again.
+            Err(WalkRefusal::Os(_)) => return Err(()),
+            // A link, a network drive, a device, an odd name, a cloud placeholder: never read.
+            Err(_) => return Ok(None),
+        };
+        let (Some(folder), Some(name)) = (walked.folder(), walked.names().last()) else { return Ok(None) };
+        let first = match guard::open_at(folder, name) {
+            Ok(f) => file_index(&f).ok_or(())?,
+            Err(ReadRefusal::Missing) => return Ok(None),
+            Err(ReadRefusal::Io(e)) => return if e.raw_os_error().is_some_and(|c| not_there(c as u32)) { Ok(None) } else { Err(()) },
+            // A link, a folder, a cloud placeholder, a device at the name: never read.
+            Err(_) => return Ok(None),
+        };
+        let v = read_version(&wide_path(walked.as_path()))?;
+        // Swapped meanwhile (another file, a link, gone): the read is not trusted.
+        let again = guard::open_at(folder, name).ok().and_then(|f| file_index(&f));
+        if again == Some(first) { Ok(v) } else { Err(()) }
+    }
+
+    /// An open file's volume serial number and file index (`GetFileInformationByHandle`).
+    fn file_index(f: &std::fs::File) -> Option<(u32, u64)> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        (unsafe { GetFileInformationByHandle(f.as_raw_handle() as HANDLE, &mut info) } != 0).then(|| (info.dwVolumeSerialNumber, (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow)))
+    }
+
+    /// The version strings of the file at `w` (a NUL-ended path), by the version calls.
+    fn read_version(w: &[u16]) -> Result<Option<Version>, ()> {
+        use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
         unsafe {
             let mut zero = 0u32;
             let size = GetFileVersionInfoSizeW(w.as_ptr(), &mut zero);
