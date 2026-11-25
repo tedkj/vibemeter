@@ -53,15 +53,20 @@ end in `.json`, when its folder does not exist, when it would land in VibeMeter'
 | `version` | The app, its version, the contract version (2) and `elevated` |
 | `apps [--top 25] [--sort private\|working-set\|cpu\|processes\|name] [--no-windows] [--processes]` | The window's table: every app's private memory, working set, CPU and processes, helpers counted under their app, and the machine's totals |
 | `app <name or key> [--text]` | One app in detail: its numbers, version, path and every process with its role (at most 10 apps match a name; `key`, the exe's path, tells two apps of one name apart) |
+| `end <key>` | Ends that app, as the window's End app does: every one of its processes at once, without being asked to save (a name is not taken, only the exact `key`) |
 | `watch [--for 10m] [--interval 2s] [--app <name>]... [--top 20] [--no-windows] [--samples file.csv]` | Samples every app (or the ones asked for) over a window of time and says who grew, by how much per hour |
 | `start watch ...`, `status <id>`, `stop <id>`, `runs` | The same watch in the background (at most 4 at once), its answer so far, ending it early, and the list |
 
 Memory is private bytes (what Task Manager calls the commit size), summed over an app's processes;
 CPU is a share of all cores (`cpu_pct`) or of one core (`cpu_core_pct`). Numbers are raw: bytes,
 percent, milliseconds. Where the window would not offer End app, `end_refused` says why as a word
-(`windows_group`, `critical`, `explorer`, `contains_companion`). The command line is a process
-too: Windows counts it inside the app that started it (your terminal), which therefore shows a
-few MB more and `contains_companion`.
+(`windows_group`, `critical`, `explorer`, `contains_companion`), and `end` refuses with that word
+as its `error.state` before anything is ended. The command line is a process too: Windows counts
+it inside the app that started it (your terminal), which therefore shows a few MB more and
+`contains_companion`, so `end` never ends the app it runs inside. `end` asks no question (the
+caller asked); it ends each process only if it is still the one with that PID and start, and says
+per process what became of it (`ended`, `gone`, `refused`: a process running as administrator
+while the command line is not elevated is `needs_admin`).
 
 A real run, trimmed where it says `...`:
 
@@ -113,8 +118,7 @@ A real run, trimmed where it says `...`:
 }
 ```
 
-It only measures: it never ends, pauses or changes a process (End app stays in the window, behind
-its question), never opens a window or Explorer, never asks for administrator rights, never checks
+It changes a process only when asked (`end`), never pauses one, never opens a window or Explorer, never asks for administrator rights, never checks
 for updates, never changes the window's settings and sends nothing over the network. Of other
 processes it reads what the window reads, and from a command line only the switches that say what
 a helper process is for. App names come from each exe's own version information, which anyone who

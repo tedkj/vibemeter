@@ -9,8 +9,12 @@
 //! `apps` is the window's table, `app` one app's detail panel and its processes, `watch` the
 //! window's memory history over a window of time (in the foreground, or detached with `start
 //! watch`; `status`, `stop` and `runs` follow a background watch through the family's run
-//! machinery, `cli_runs`). End app stays in the window: its confirm is the point. What End app
-//! would say for an app is given as a code word (`end_refused`, from `sample::Keep`).
+//! machinery, `cli_runs`). `end` is the window's End app at window parity (the owner's direction
+//! of 2026-11-25: what the person can do in the window, the companion can do): the app named by
+//! its exact key in a fresh sample, the window's keeps (`sample::Keep`: the Windows group, an app
+//! holding a critical or session-0 process, Windows' Explorer, the app holding this command line)
+//! refused as code words (`end_refused`), every process ended by its pid and start through the
+//! window's engine (`procs::end`). The window's confirm is the one thing not repeated.
 //!
 //! Like the window, it never reads another process's command line beyond the role switches the
 //! engine keeps (inside procs.rs: this file adds no read of its own), and it has no
@@ -30,7 +34,7 @@
 use crate::cli_core::{self as core, Arg, Call, Cmd, Def, Failure, J, Kind, Opt, Outcome, Type, Usage};
 use crate::cli_guard::{self as guard, Checked, Places, Protected};
 use crate::cli_runs::{self, RunState};
-use crate::procs::{Proc, Source};
+use crate::procs::{Ended, Ident, Proc, Source};
 use crate::sample::{AppStat, Frame, Keep, Meter};
 use crate::tags::Tags;
 use std::collections::HashMap;
@@ -129,6 +133,26 @@ const ONE_APP: Cmd = Cmd {
     ..Cmd::EMPTY
 };
 
+const END: Cmd = Cmd {
+    name: "end",
+    purpose: "End an app, as the window's End app does: every one of its processes ends at once, without being asked to save; anything unsaved in it is lost.",
+    args: &[Arg {
+        name: "key",
+        ty: Type::Text("app key"),
+        required: true,
+        many: false,
+        meaning: "The app's key exactly, as apps or app gave it (its exe's path in lower case). A name is not taken: two apps can have the same name, and anyone can give an exe any name.",
+    }],
+    examples: &["end \"c:\\users\\me\\appdata\\local\\slack\\app-4.46.101\\slack.exe\""],
+    result: "summary (what was ended; the name cut to 40 characters), key, name, processes (how many it had in the fresh sample), ended, gone (had already ended: nothing done to them), refused (Windows would not end them), members [ { pid, started (RFC 3339 with milliseconds), name, outcome (of outcome_values) } ] (its processes, the first ones each instance started first, at most 200), members_total, more. When not all were ended: error with code partial (some refused; state needs_admin when this command line is not elevated, else not_allowed) or refused (none could be: the same states) or changed (state gone: every process had already ended). Refused before anything is ended: not_found (no app running now has that key; state not_a_key when an app has that NAME: give its key), or refused with state of end_refused_values (the window does not offer End app for it).",
+    notes: &[
+        "The app is taken as it is in a fresh sample (a helper it started a moment ago goes too), as the window's End app takes it after its question; there is no question here: the caller asked. Each process is ended only if it is still the process with that PID and start, so a PID handed to another program meanwhile is never touched.",
+        "The window's keeps hold: never the Windows group, an app with a process Windows marks critical or a service (session 0) process, Windows' own Explorer, or the app this command line runs inside (end_refused contains_companion: the terminal or agent that started it). It never elevates: run from an elevated shell, it ends what the window run as administrator would.",
+    ],
+    values: &[("end_refused", END_VALUES), ("outcome", &["ended", "gone", "refused"])],
+    ..Cmd::EMPTY
+};
+
 const WATCH_RESULT: &str = "summary (who grew, from what to what, per hour; names cut to 40 characters), window { from, to, interval_ms }, samples, followed [ { asked, keys, keys_total } ] (with --app: the keys each name stood for when the watch began, at most 10 of keys_total), apps [ { key, name, tags, private { first, last, min, max, avg }, growth { bytes (last minus first), per_hour (null over less than a minute) }, cpu_pct { avg, max } (share of the whole machine), processes { min, max }, first_seen, last_seen, seen (samples it was in), restarted (it went away and came back) } ] (the --app ones in their order, else the --top by largest private), apps_total, more, untracked (apps seen past the 2000 a watch keeps numbers for), totals { ram_in_use { min, max }, cpu_pct { avg, max } }.";
 
 const WATCH: Cmd = Cmd {
@@ -212,6 +236,9 @@ const STATES: &[&str] = &[
     "network", "odd_name", "placeholder", "too_deep",
     // VibeMeter's own data folder not on this PC (a profile kept on a server).
     PROFILE_OFF_PC,
+    // `end`: the window's keeps (`end_word`), a name given for a key, processes Windows would not
+    // end for an elevated command line.
+    "windows_group", "contains_companion", "critical", "explorer", "not_a_key", "not_allowed",
 ];
 
 /// VibeMeter's command line as `cli_core` takes it.
@@ -220,20 +247,20 @@ pub static APP: core::App = core::App {
     title: "VibeMeter",
     exe: "VibeMeter-cli.exe",
     version: crate::VERSION,
-    purpose: "What each app really costs your computer in memory and CPU, with every helper process counted under its app. It only measures: it never ends an app (End app stays in the window) and has no network numbers.",
+    purpose: "What each app really costs your computer in memory and CPU, with every helper process counted under its app; and, as the window does, end an app when asked. It has no network numbers.",
     internal: INTERNAL,
     servers: "with no drive letter mapped to it",
-    commands: &[APPS, ONE_APP, WATCH, START, STATUS, STOP, RUNS, core::HELP, core::VERSION, DETACHED],
+    commands: &[APPS, ONE_APP, END, WATCH, START, STATUS, STOP, RUNS, core::HELP, core::VERSION, DETACHED],
     states: STATES,
     // Run files named by their path (`status <file>`) are read as input: core lists its read words.
     reads_files: true,
     notes: &[
         "Memory is private bytes: what is committed to an app's processes alone (what Task Manager calls the commit size), summed over every process of the app; working_set is what of it sits in RAM now. CPU is cpu_pct, a share of all cores together (as Task Manager shows it), or cpu_core_pct, a share of one core. Sizes are bytes, durations milliseconds (keys ending in _ms), times local RFC 3339 with the offset; unknown is null.",
         "An app is its processes together: helpers (Chromium's, WebView2, consoles) counted under the app that started them, several instances of one exe as one app, services and Windows' own processes in one Windows group. Two apps can have the same name (a name comes from the exe's own version information, which its maker writes): key, the exe's path, tells them apart.",
-        "It never ends, pauses or changes a process, never opens a window, a dialog or Explorer, never asks for administrator rights, never changes the window's settings, never checks for updates and sends nothing over the network. VibeMeter's own folders are named without Windows checking that they are there, so a profile kept on a server is never opened: with its local data folder there, start, status, stop and runs answer profile_off_pc, and an output inside its own folders is refused (own_folder). Of other processes it reads only what the window reads: their numbers, exe path, version information and loaded engine files, and from a command line only the switches that say a helper's role (the rest is dropped, never kept or shown).",
+        "It changes a process only when asked, as the window does: end ends one app's processes. It never pauses a process, never opens a window, a dialog or Explorer, never asks for administrator rights, never changes the window's settings, never checks for updates and sends nothing over the network. VibeMeter's own folders are named without Windows checking that they are there, so a profile kept on a server is never opened: with its local data folder there, start, status, stop and runs answer profile_off_pc, and an output inside its own folders is refused (own_folder). Of other processes it reads only what the window reads: their numbers, exe path, version information and loaded engine files, and from a command line only the switches that say a helper's role (the rest is dropped, never kept or shown).",
         "Run from an elevated shell, it can read the details of elevated programs and services too (their path and engines; protected falls to near 0); not elevated, about a third of the processes are protected: their memory and CPU are still counted.",
         "key and path, the run files and the --samples file hold exe paths, and an exe path holds the name of the user's own folder when the program is installed in it (C:\\Users\\<name>\\AppData\\...): that is how the apps are told apart, so it is not withheld.",
-        "This command line is a process too: Windows counts it inside the app that started it (a terminal, a script host, an agent's process), so that app shows a few MB more and can_end false (end_refused contains_companion).",
+        "This command line is a process too: Windows counts it inside the app that started it (a terminal, a script host, an agent's process), so that app shows a few MB more and can_end false (end_refused contains_companion): end never ends the app it runs inside.",
     ],
     on_panic: Some(mark_failed),
     on_refused: Some(refused_copy),
@@ -251,6 +278,8 @@ fn word(s: &str) -> Option<&'static str> {
 
 /// Starts a copy of this exe with these arguments in this folder, detached: the process.
 pub type Spawn = Box<dyn Fn(&[OsString], &Path) -> Result<cli_runs::Process, String>>;
+/// Ends these processes, each only if it is still the process that identity names.
+pub type EndFn = Box<dyn Fn(&[Ident]) -> Ended>;
 
 /// What the commands need from the outside world; the tests hand in fakes.
 pub struct Services {
@@ -258,6 +287,10 @@ pub struct Services {
     /// file read at once, as `--report`, each exe's version info through the guard; cached per
     /// exe, so later samples cost what the window's do). The tests' scripted system in the tests.
     pub source: Box<dyn Fn() -> Box<dyn Source>>,
+    /// End these processes, each only if it is still the process that identity names: the
+    /// window's End app engine (`procs::end`, the window's own `end` service); the scripted system's in
+    /// the tests. Asked only by `end`.
+    pub end: EndFn,
     /// Let `ms` pass (a sleep; the tests move their clock).
     pub pause: Box<dyn Fn(u64)>,
     /// Now, ms since 1970.
@@ -291,6 +324,7 @@ impl Services {
         let elevated = guard::elevation();
         Services {
             source: Box::new(|| Box::new(crate::procs::System::for_companion())),
+            end: Box::new(crate::procs::end),
             pause: Box::new(|ms| std::thread::sleep(std::time::Duration::from_millis(ms))),
             now_ms: Box::new(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)),
             offset: core::local_offset_min,
@@ -509,6 +543,7 @@ enum Line {
     Core,
     Apps(AppsArgs),
     App { query: String, text: bool },
+    End(String),
     Watch(WatchArgs),
     /// `start watch ...`: the watch's arguments and its line for the copy (`cli_core::command_line`).
     Start(WatchArgs, Vec<OsString>),
@@ -561,6 +596,7 @@ fn line(p: &core::Parsed, cwd: &Path) -> Result<Line, Usage> {
             processes: p.flag("--processes"),
         }),
         "app" => Line::App { query: p.arg_str(0)?.unwrap_or_default().to_string(), text: p.flag("--text") },
+        "end" => Line::End(p.arg_str(0)?.unwrap_or_default().to_string()),
         "watch" => {
             let a = WatchArgs {
                 for_ms: p.duration("--for").map_or(600_000, |d| d.as_millis() as u64),
@@ -617,6 +653,7 @@ fn body(l: Line, call: &Call, svc: &Services) -> Outcome<J> {
         Line::Core => return Outcome { result: None, error: None },
         Line::Apps(a) => Ok(apps(&a, svc)),
         Line::App { query, text } => app(&query, text, svc),
+        Line::End(key) => return end_app(&key, svc),
         Line::Watch(a) => return watch_now(&a, call, svc),
         Line::Start(a, copy) => start_watch(&a, copy, call, svc),
         Line::Detached { id, file, args } => return detached(id, file, &args, call, svc),
@@ -1117,6 +1154,86 @@ fn app_of(f: &Frame, query: &str, text: bool, svc: &Services) -> Result<J, Failu
         s.push_str(&format!(" {total} apps match; tell them apart by key."));
     }
     Ok(J::result(s, vec![("matches", J::Arr(rows)), ("matches_total", J::from(total)), ("more", J::from(total > MATCHES_LISTED))]))
+}
+
+// ---------- end (the window's End app) ----------
+
+/// `end <key>`: the window's End app (`end_confirmed`): the app as it is in a fresh sample, refused
+/// when the window's keeps hold (`AppStat::keep`, `keep_why`, with this command line as the
+/// measuring process), else each process (roots first, `Frame::idents`) ended by its pid and start
+/// through the window's engine (`Services::end`: `procs::end`), one at a time so the answer says
+/// what became of each.
+fn end_app(key: &str, svc: &Services) -> Outcome<J> {
+    let mut src = (svc.source)();
+    // One sample is enough: End app needs who is in the app and its keeps, not the CPU.
+    let f = Meter::new().update(src.sample());
+    let q = key.to_lowercase();
+    let Some(a) = f.app(&q) else {
+        let f2 = Failure::new("not_found", "No app that is running now has that key; nothing was ended.").with_value(OsStr::new(key));
+        let named = f.apps.iter().any(|a| a.name.to_lowercase() == q);
+        return Outcome::fail(if named { f2.with_state("not_a_key") } else { f2 });
+    };
+    if let Some(k) = a.keep {
+        return Outcome::fail(Failure::refused("The window does not offer End app for that app; nothing was ended.", end_word(k)).with_value(OsStr::new(key)));
+    }
+    let ids = f.idents(a);
+    let mut rows = Vec::new();
+    let mut done = Ended::default();
+    for &id in &ids {
+        let out = (svc.end)(&[id]);
+        let outcome = if out.ended > 0 {
+            "ended"
+        } else if out.refused > 0 {
+            "refused"
+        } else {
+            "gone"
+        };
+        done.ended += out.ended;
+        done.gone += out.gone;
+        done.refused += out.refused;
+        if rows.len() < MEMBERS_LISTED {
+            let name = f.procs.iter().find(|p| p.ident() == id).map(|p| p.name.to_string());
+            rows.push(obj! { "pid" => id.0, "started" => filetime_ms(id.1).and_then(|ms| svc.iso_ms(ms)), "name" => name, "outcome" => outcome });
+        }
+    }
+    let n = ids.len();
+    let name = core::clean_name(&a.name, SUMMARY_NAME);
+    let s = if done.refused == 0 && done.ended > 0 {
+        match (n, done.gone) {
+            (1, _) => format!("Ended {name}."),
+            (_, 0) => format!("Ended {name}: {n} processes."),
+            (_, g) => format!("Ended {name}: {} of {n} processes ({g} had already ended).", done.ended),
+        }
+    } else if done.refused == 0 {
+        format!("{name} had already ended: nothing was done.")
+    } else {
+        format!("Ended {} of {n} processes of {name}; {} could not be ended.", done.ended + done.gone, done.refused)
+    };
+    let result = J::result(
+        s,
+        vec![
+            ("key", J::from(a.key.as_str())),
+            ("name", J::from(crate::procs::clean(&a.name, NAME_CAP))),
+            ("processes", J::from(n)),
+            ("ended", J::from(done.ended)),
+            ("gone", J::from(done.gone)),
+            ("refused", J::from(done.refused)),
+            ("members", J::Arr(rows)),
+            ("members_total", J::from(n)),
+            ("more", J::from(n > MEMBERS_LISTED)),
+        ],
+    );
+    let state = if svc.elevated == Some(true) { "not_allowed" } else { "needs_admin" };
+    let error = if done.refused == 0 && done.ended > 0 {
+        None
+    } else if done.refused == 0 {
+        Some(Failure::new("changed", "Every process of that app had already ended.").with_state("gone"))
+    } else if done.ended + done.gone == 0 {
+        Some(Failure::refused("Windows would not end any process of that app (access denied: they may run as administrator).", state))
+    } else {
+        Some(Failure::new("partial", "Some processes of that app could not be ended (access denied: they may run as administrator).").with_state(state))
+    };
+    Outcome { result: Some(result), error: error.map(|e| e.with_value(OsStr::new(key))) }
 }
 
 // ---------- watch ----------
