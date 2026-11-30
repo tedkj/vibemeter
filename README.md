@@ -63,10 +63,12 @@ percent, milliseconds. Where the window would not offer End app, `end_refused` s
 (`windows_group`, `critical`, `explorer`, `contains_companion`), and `end` refuses with that word
 as its `error.state` before anything is ended. The command line is a process too: Windows counts
 it inside the app that started it (your terminal), which therefore shows a few MB more and
-`contains_companion`, so `end` never ends the app it runs inside. `end` asks no question (the
+`contains_companion`, so `end` never ends the app it runs inside (only that one app is kept: an
+agent counted as an app of its own can be ended like any other). `end` asks no question (the
 caller asked); it ends each process only if it is still the one with that PID and start, and says
 per process what became of it (`ended`, `gone`, `refused`: a process running as administrator
-while the command line is not elevated is `needs_admin`).
+while the command line is not elevated is `needs_admin`; one Windows will not even let it look at,
+another account's, is `refused`, never `gone`).
 
 A real run, trimmed where it says `...`:
 

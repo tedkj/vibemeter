@@ -1068,10 +1068,14 @@ mod win {
 
     pub fn terminate(pid: u32, start: u64) -> Term {
         let Some(h) = open(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION) else {
-            // Gone, or not ours to end: tell them apart by whether it can be seen at all.
+            // Gone, or not ours to end: tell them apart by whether it can be seen at all. One that
+            // cannot even be opened to look at is told by Windows' answer (`unseen`).
             return match open(pid, PROCESS_QUERY_LIMITED_INFORMATION) {
                 Some(q) if created(&q) == Some(start) && !exited(&q) => Term::Refused,
-                Some(_) | None => Term::Gone,
+                Some(_) => Term::Gone,
+                // SAFETY: reads this thread's last error, set by the failed open just before
+                // (`open` closes nothing on a failure, so nothing overwrote it).
+                None => unseen(unsafe { windows_sys::Win32::Foundation::GetLastError() }),
             };
         };
         if created(&h) != Some(start) || exited(&h) {
@@ -1083,6 +1087,13 @@ mod win {
             return Term::Refused;
         }
         if unsafe { TerminateProcess(h.0, 1) } != 0 { Term::Ended } else { Term::Refused }
+    }
+
+    /// A process that could not be opened even to look at, by Windows' error: access denied means
+    /// it is there (another account's, or protected), so it is refused, never said to be gone; any
+    /// other answer ("no such process") is gone.
+    pub fn unseen(error: u32) -> Term {
+        if error == windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED { Term::Refused } else { Term::Gone }
     }
 
 }

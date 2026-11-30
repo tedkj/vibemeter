@@ -31,7 +31,7 @@
 // Core's `Failure` is the error of every step here (some 180 bytes), handed straight up to core.
 #![allow(clippy::result_large_err)]
 
-use crate::cli_core::{self as core, Arg, Call, Cmd, Def, Failure, J, Kind, Opt, Outcome, Type, Usage};
+use crate::cli_core::{self as core, Arg, Call, Cmd, Def, Failure, J, Kind, Opt, Outcome, PROFILE_OFF_PC, Type, Usage};
 use crate::cli_guard::{self as guard, Checked, Places, Protected};
 use crate::cli_runs::{self, RunState};
 use crate::procs::{Ended, Ident, Proc, Source};
@@ -147,7 +147,7 @@ const END: Cmd = Cmd {
     result: "summary (what was ended; the name cut to 40 characters), key, name, processes (how many it had in the fresh sample), ended, gone (had already ended: nothing done to them), refused (Windows would not end them), members [ { pid, started (RFC 3339 with milliseconds), name, outcome (of outcome_values) } ] (its processes, the first ones each instance started first, at most 200), members_total, more. When not all were ended: error with code partial (some refused; state needs_admin when this command line is not elevated, else not_allowed) or refused (none could be: the same states) or changed (state gone: every process had already ended). Refused before anything is ended: not_found (no app running now has that key; state not_a_key when an app has that NAME: give its key), or refused with state of end_refused_values (the window does not offer End app for it).",
     notes: &[
         "The app is taken as it is in a fresh sample (a helper it started a moment ago goes too), as the window's End app takes it after its question; there is no question here: the caller asked. Each process is ended only if it is still the process with that PID and start, so a PID handed to another program meanwhile is never touched.",
-        "The window's keeps hold: never the Windows group, an app with a process Windows marks critical or a service (session 0) process, Windows' own Explorer, or the app this command line runs inside (end_refused contains_companion: the terminal or agent that started it). It never elevates: run from an elevated shell, it ends what the window run as administrator would.",
+        "The window's keeps hold: never the Windows group, an app with a process Windows marks critical or a service (session 0) process, Windows' own Explorer, or the one app this command line is counted in (end_refused contains_companion: the app whose process started it). Only that app is kept: another app the caller uses, an agent counted as an app of its own among them, can be ended like any other. It never elevates: run from an elevated shell, it ends what the window run as administrator would.",
     ],
     values: &[("end_refused", END_VALUES), ("outcome", &["ended", "gone", "refused"])],
     ..Cmd::EMPTY
@@ -166,7 +166,7 @@ const WATCH: Cmd = Cmd {
             kind: Kind::Repeat(WATCH_APPS),
             ty: Type::Text("app name or key"),
             default: Def::None,
-            meaning: "Follow only this app (as app takes it). Each is turned into keys once, when the watch begins (at most 10 apps per name); followed says which. A key of an app not running yet is followed as given; a name that matches nothing is not_found (state no_such_app; a foreground watch names it in error.value, a background one's start answers the state). A value is at most 2048 characters, none below U+0020.",
+            meaning: "Follow only this app (as app takes it). Each is turned into keys once, when the watch begins (at most 10 apps per name); followed says which. A key of an app not running yet is followed as given; a name that matches nothing is not_found (state no_such_app), the name in error.value (a background watch's start answers the same). A value is at most 2048 characters, none below U+0020.",
         },
         Opt::value("--top", Type::Number { min: 1, max: WATCH_MAX }, Def::Num(WATCH_TOP), "Without --app: how many apps are listed, by largest private memory over the window."),
         Opt::flag("--no-windows", "Leave out the Windows group."),
@@ -198,7 +198,7 @@ const START: Cmd = Cmd {
 
 const STATUS: Cmd = Cmd {
     examples: &["status 20261124-140000-3fa2"],
-    result: "As watch answers, rebuilt from the run file (every field checked, summary made again, nothing else of the file printed), plus state, run, stale (true when a going run's process is gone), quiet_ms (how long a going run's file has not been rewritten), error { code, message, state } when the run ended with one (io, state ended_unfinished: its process ended before it finished), settled (true when status found the run's process gone and settled the run as failed first; runs and stop do the same), and source: \"file\" when a path was given. A file that is not a VibeMeter run file is refused (state not_run_file).",
+    result: "As watch answers, rebuilt from the run file (every field checked, summary made again, nothing else of the file printed), plus state, run, stale (true when a going run's process is gone), quiet_ms (how long a going run's file has not been rewritten), error { code, message, state } when the run ended with one (io, state ended_unfinished: its process ended before it finished), settled (true when status found the run's process gone and settled the run as failed first; runs and stop do the same), and source: \"file\" when a path was given. A run that ended but whose last save did not land is answered in the state it ended in, its summary saying the numbers are from the save before (runs says the same). A file that is not a VibeMeter run file is refused (state not_run_file).",
     ..core::STATUS
 };
 
@@ -366,7 +366,7 @@ impl Services {
 
 /// The app's own folders, as the window has them but fetched without Windows checking that they
 /// are there (`host::paths_unverified`: a profile redirected to a share is never contacted;
-/// `own_on_pc_by` judges the text), or a dev home's in a dev-hooks build with VIBEMETER_DEV_HOME
+/// `cli_guard::on_this_pc` judges them), or a dev home's in a dev-hooks build with VIBEMETER_DEV_HOME
 /// set, as the window's `main` takes it.
 pub fn folders() -> crate::host::Paths {
     #[allow(unused_mut)]
@@ -507,11 +507,11 @@ pub fn execute(args: &[OsString], svc: &Services) -> (String, i32) {
     let cwd = svc.cwd.clone();
     // An own folder that is not on this PC (a profile kept on a server) is never opened: left out
     // of the folders the guard opens to protect, and an output inside it refused by its text.
-    let protected = protected(svc);
-    if let Some(refused) = off_pc_refusal(args, svc, &protected, &own_folders(svc).1, &dos_target) {
+    let (protected, off_pc) = guard::protected_on_pc(&own_folders(svc), svc.protect_system);
+    let world = core::World { places: svc, probe: &*svc.probe, write: &guard::write_output, protected, elevated: svc.elevated, cwd: cwd.clone() };
+    if let Some(refused) = core::off_pc_refusal(&APP, args, &world, &off_pc) {
         return refused;
     }
-    let world = core::World { places: svc, probe: &*svc.probe, write: &guard::write_output, protected, elevated: svc.elevated, cwd: cwd.clone() };
     let prepare = |p: &core::Parsed| {
         // Live checks only: a panic on purpose, to see the hook answer (pe.rs). Never shipped.
         #[cfg(feature = "dev-hooks")]
@@ -685,149 +685,33 @@ impl Places for Services {
 }
 
 /// The folders nothing is written into: VibeMeter's own that are on this PC (the guard opens them
-/// to compare), and when elevated the system's. An own folder off this PC is never opened: an
-/// output inside it is refused by its text (`off_pc_refusal`).
+/// to compare), and when elevated the system's (`cli_guard::protected_on_pc`). An own folder off
+/// this PC is never opened: an output inside it is refused by its text (`cli_core::off_pc_refusal`,
+/// `off_pc`).
 fn protected(svc: &Services) -> Protected {
-    Protected::new(own_folders(svc).0, svc.protect_system)
+    guard::protected_on_pc(&own_folders(svc), svc.protect_system).0
+}
+
+/// VibeMeter's own folders that are NOT on this PC (`cli_guard::protected_on_pc`'s second value).
+fn off_pc(svc: &Services) -> Vec<PathBuf> {
+    guard::protected_on_pc(&own_folders(svc), svc.protect_system).1
 }
 
 // ---------- VibeMeter's own folders off this PC (a profile kept on a server) ----------
 
-/// The state word of a command that needs VibeMeter's own data folder when that folder is not on
-/// this PC.
-pub const PROFILE_OFF_PC: &str = "profile_off_pc";
-
-/// The guard's walk of one own folder (`walk`: from the drive down, each step looked at as itself,
-/// a junction judged by its target, nothing followed, any error but "not found" a refusal).
-fn walk_own(c: &Checked) -> Result<(), guard::WalkRefusal> {
-    guard::walk(c, guard::WalkRules { junctions: true, ..guard::WalkRules::default() }).map(|_| ())
-}
-
-/// Whether one of VibeMeter's own folders is on this PC: its text passes the path rule with no
-/// server known, and `walk` judges every step local (or finds one not there: nothing past it can
-/// be reached; its text still protects it). A share, a mapped network drive, a link, a device, an
-/// odd name or a step that cannot be looked at is off this PC, and the folder is then never opened.
-fn own_on_pc_by(p: &Path, walk: &dyn Fn(&Checked) -> Result<(), guard::WalkRefusal>) -> bool {
-    let Ok(c) = guard::check_path(p, Path::new(""), &guard::NoPlaces) else { return false };
-    matches!(walk(&c), Ok(()) | Err(guard::WalkRefusal::Missing { .. }))
-}
-
-/// VibeMeter's own folders (settings, local data) split: on this PC, and not.
-fn own_folders(svc: &Services) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    [svc.paths.config.clone(), svc.paths.local_data.clone()].into_iter().partition(|p| own_on_pc_by(p, &walk_own))
+/// VibeMeter's own folders: settings and local data. Judged by `cli_guard::on_this_pc` (text and
+/// the guard's walk; one off this PC is never opened).
+fn own_folders(svc: &Services) -> Vec<PathBuf> {
+    vec![svc.paths.config.clone(), svc.paths.local_data.clone()]
 }
 
 /// The refusal of a command that needs VibeMeter's own data folder (its runs folder) when it is
-/// not on this PC; nothing there is opened.
+/// not on this PC (`cli_guard::on_this_pc`); nothing there is opened.
 fn own_data_here(svc: &Services) -> Result<(), Failure> {
-    if own_on_pc_by(&svc.paths.local_data, &walk_own) {
+    if guard::on_this_pc(&svc.paths.local_data) {
         return Ok(());
     }
     Err(Failure::refused("VibeMeter's own data folder is not on this PC (a profile kept on a server), so it was not opened.", PROFILE_OFF_PC).with_path(&svc.paths.local_data))
-}
-
-/// What Windows' drive table says a drive letter is (`QueryDosDeviceW` on `X:`: the table of this
-/// logon session, read locally; nothing is opened or contacted): its first target, as units.
-fn dos_target(letter: u16) -> Option<Vec<u16>> {
-    use windows_sys::Win32::Storage::FileSystem::QueryDosDeviceW;
-    let name = [letter, u16::from(b':'), 0];
-    let mut buf = vec![0u16; 1024];
-    // SAFETY: a NUL-ended device name and a buffer of the length given.
-    let n = unsafe { QueryDosDeviceW(name.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
-    if n == 0 {
-        return None;
-    }
-    let end = buf.iter().position(|&c| c == 0).unwrap_or(n);
-    buf.truncate(end);
-    Some(buf)
-}
-
-/// A path's text for comparing with a folder off this PC, nothing opened: absolute and verbatim
-/// (`cli_guard::verbatim`, text), the verbatim prefix taken off (`\\?\UNC\srv` is `\\srv`), a drive
-/// letter that `table` maps to a share written as that share (`\Device\LanmanRedirector\;Z:…\srv\
-/// share`, the newer `\Device\Mup\;LanmanRedirector\;Z:…\srv\share`, `\??\UNC\srv\share` for a
-/// `subst` onto one) and a `subst` onto a local path followed (at most four times), then lower
-/// case with no trailing separator.
-fn share_key(p: &Path, table: &dyn Fn(u16) -> Option<Vec<u16>>) -> String {
-    use std::os::windows::ffi::OsStrExt;
-    let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-    let starts = |v: &[u16], pre: &str| v.len() >= pre.len() && String::from_utf16_lossy(&v[..pre.encode_utf16().count()]).eq_ignore_ascii_case(pre);
-    let mut v: Vec<u16> = guard::verbatim(p, Path::new("")).as_os_str().encode_wide().collect();
-    for _ in 0..4 {
-        if starts(&v, r"\\?\UNC\") {
-            v = [w(r"\\"), v[8..].to_vec()].concat();
-        } else if starts(&v, r"\\?\") {
-            v = v[4..].to_vec();
-        }
-        let letter = v.len() >= 2 && v[1] == u16::from(b':') && v[0] < 128 && (v[0] as u8).is_ascii_alphabetic();
-        let Some(target) = letter.then(|| table(v[0])).flatten() else { break };
-        let rest = v[2..].to_vec();
-        if starts(&target, r"\??\UNC\") {
-            v = [w(r"\\"), target[8..].to_vec(), rest].concat();
-            break;
-        }
-        if starts(&target, r"\??\") {
-            v = [target[4..].to_vec(), rest].concat();
-            continue;
-        }
-        // A redirector's name for the drive: the share follows its `\;X:<id>` part.
-        let t = String::from_utf16_lossy(&target);
-        if let Some(at) = t.rfind(r"\;").and_then(|i| t[i + 2..].find('\\').map(|j| i + 2 + j + 1)) {
-            v = [w(r"\\"), w(&t[at..]), rest].concat();
-        }
-        break;
-    }
-    String::from_utf16_lossy(&v).to_lowercase().trim_end_matches('\\').to_string()
-}
-
-/// `path` is one of `folders` or inside one, by text only (`share_key`, whole parts).
-fn inside_by_share(path: &Path, folders: &[PathBuf], table: &dyn Fn(u16) -> Option<Vec<u16>>) -> bool {
-    let k = share_key(path, table);
-    folders.iter().map(|f| share_key(f, table)).any(|f| !f.is_empty() && (k == f || k.strip_prefix(&f).is_some_and(|r| r.starts_with('\\'))))
-}
-
-/// The refusal of an output file inside an own folder that is not on this PC (`own_folders`'s
-/// second list), by its text alone (case-blind, whole parts, a mapped letter through its share
-/// from `table`: Windows' drive table, read locally), in core's shape (`own_folder`), before core
-/// runs: so a session connected to that server can never replace the window's files there.
-/// `--out` (the family's, or start's run file) is judged first and is not written when refused;
-/// a refused `--samples` goes to a good family `--out`, as core does. None: core judges the line
-/// as always.
-fn off_pc_refusal(args: &[OsString], svc: &Services, protected: &Protected, off_pc: &[PathBuf], table: &dyn Fn(u16) -> Option<Vec<u16>>) -> Option<(String, i32)> {
-    if off_pc.is_empty() {
-        return None;
-    }
-    let p = core::parse(&APP, args).ok()?;
-    let inside = |v: &OsStr| guard::check_path(Path::new(v), &svc.cwd, svc).is_ok_and(|c| inside_by_share(c.as_path(), off_pc, table));
-    let command = Some(p.started_by().unwrap_or(p.name()));
-    let refusal = |option: &str, allowed: &[&str], v: &OsStr| core::render::<()>(&APP, svc.elevated, command, None, Some(&core::file_refusal(&APP, option, allowed, Path::new(v), guard::Refusal::OwnFolder)));
-    let opts: Vec<&core::Opt> = p.command.options.iter().chain(p.via.into_iter().flat_map(|w| w.options.iter())).collect();
-    // The family's `--out` (not on a hidden or started command, nor one that declares its own),
-    // or the command's own (start's run file).
-    let own_out = opts.iter().any(|o| o.name == "--out");
-    let family_out = !own_out && p.via.is_none() && !p.command.hidden;
-    let out = if own_out || family_out { p.text("--out") } else { None };
-    if let Some(v) = out
-        && inside(v)
-    {
-        return Some((refusal("--out", &[".json"], v), 1));
-    }
-    for o in opts.iter().filter(|o| o.name != "--out") {
-        let Type::File(allowed) = o.ty else { continue };
-        let Some(v) = p.text(o.name).filter(|v| inside(v)) else { continue };
-        let doc = refusal(o.name, allowed, v);
-        if family_out && let Some(ov) = out {
-            // As core: a refusal of another output file goes to a good family `--out`.
-            let overwrite = p.given("--overwrite");
-            if let Ok(c) = guard::check_path(Path::new(ov), &svc.cwd, svc)
-                && guard::check_output(&c, &[".json"], overwrite, protected, &*svc.probe).is_ok()
-            {
-                let _ = guard::write_output(&c, doc.as_bytes(), overwrite, protected);
-            }
-        }
-        return Some((doc, 1));
-    }
-    None
 }
 
 /// The path rule on a value as given (text only: nothing is opened). The one way to a `Checked`
@@ -848,6 +732,11 @@ fn shown_place(p: &Path, svc: &Services) -> PathBuf {
 fn run_file_place(p: &Path, svc: &Services) -> Result<Checked, Failure> {
     let refused = |r: guard::Refusal| core::file_refusal(&APP, "run file", &[".json"], p, r);
     let c = guard::check_path(p, &svc.cwd, svc).map_err(refused)?;
+    // Inside an own folder off this PC: refused by its text, never opened (as core's
+    // `off_pc_refusal` judges start's --out; this is the place a background copy is handed).
+    if guard::inside_by_share(c.as_path(), &off_pc(svc)) {
+        return Err(refused(guard::Refusal::OwnFolder));
+    }
     let own_name = c.as_path().file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".json")).is_some_and(cli_runs::is_id);
     let runs = svc.runs();
     if own_name && let Some(folder) = c.parent() {
@@ -1207,7 +1096,9 @@ fn end_app(key: &str, svc: &Services) -> Outcome<J> {
     } else if done.refused == 0 {
         format!("{name} had already ended: nothing was done.")
     } else {
-        format!("Ended {} of {n} processes of {name}; {} could not be ended.", done.ended + done.gone, done.refused)
+        // Only what this command ended counts as ended; one that had already gone is said apart.
+        let gone = if done.gone == 0 { String::new() } else { format!(", {} had already ended", done.gone) };
+        format!("Ended {} of {n} processes of {name}; {} could not be ended{gone}.", done.ended, done.refused)
     };
     let result = J::result(
         s,
@@ -2183,6 +2074,11 @@ fn status(arg: &OsStr, svc: &Services) -> Result<J, Failure> {
     }
     let error = rebuilt_error(&st.run.doc).ok_or_else(|| not_run_file(&file))?;
     let mut result = report.json();
+    // Ended, but its last save did not land: the machinery reads it as ended in the state its
+    // final record names, and the summary says where the numbers come from.
+    if st.run.ended.is_some() {
+        result.set("summary", last_save_lost(&report.summary()));
+    }
     if let Some(e) = error {
         result.set("error", e);
     }
@@ -2222,6 +2118,12 @@ fn stop(id: &str, svc: &Services) -> Outcome<J> {
     }
 }
 
+/// A run's summary when its last save did not land (`cli_runs::RunFile::ended`): what it says,
+/// then where its numbers come from.
+fn last_save_lost(summary: &str) -> String {
+    format!("{summary} Its last save did not land, so the numbers are from the save before it.")
+}
+
 /// `stop`'s summary: the state the run ended in, in words.
 fn stop_said(state: Option<&str>) -> String {
     match state {
@@ -2243,7 +2145,8 @@ fn runs(limit: usize, svc: &Services) -> Result<J, Failure> {
         let stale = run.stale(cli_runs::held(&cfg, id));
         let r = Report::from_value(&run.doc, &cfg).filter(|r| r.run.as_ref().is_some_and(|m| m.id == id))?;
         going += usize::from(run.going && !stale);
-        Some(obj! { "id" => id, "file" => core::lossy_os(shown_place(file, svc).as_os_str()).0, "state" => r.state.map(RunState::word), "stale" => stale, "from" => r.from.as_str(), "to" => r.to.as_str(), "apps" => r.rows.len(), "summary" => r.summary() })
+        let summary = if run.ended.is_some() { last_save_lost(&r.summary()) } else { r.summary() };
+        Some(obj! { "id" => id, "file" => core::lossy_os(shown_place(file, svc).as_os_str()).0, "state" => r.state.map(RunState::word), "stale" => stale, "from" => r.from.as_str(), "to" => r.to.as_str(), "apps" => r.rows.len(), "summary" => summary })
     })?;
     let summary = match (listing.total, listing.rows.len()) {
         (0, _) => "There are no runs.".to_string(),
