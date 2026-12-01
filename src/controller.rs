@@ -896,15 +896,18 @@ impl App {
         };
         let n = ids.len();
         let out = (self.svc.end)(&ids);
+        // Counted as they ended (window round 1): only what this End ended is "Ended"; one that
+        // had ended on its own meanwhile is said apart.
+        let gone = if out.gone == 0 { String::new() } else { format!(" {} had already ended.", out.gone) };
         if out.refused > 0 {
             self.toast(
-                &format!("Ended {} of {n} processes of {}. {} could not be ended (access denied: they may run as administrator).", out.ended + out.gone, p.name, out.refused),
+                &format!("Ended {} of {n} processes of {}. {} could not be ended (access denied: they may run as administrator).{gone}", out.ended, p.name, out.refused),
                 ToastKind::Error,
             );
         } else if out.ended == 0 {
             self.toast(&format!("{} had already ended.", p.name), ToastKind::Info);
         } else {
-            let what = if n == 1 { String::new() } else { format!(": {n} processes") };
+            let what = if out.ended == 1 { String::new() } else { format!(": {} processes", out.ended) };
             self.toast(&format!("Ended {}{what}.", p.name), ToastKind::Ok);
         }
         self.refresh();
