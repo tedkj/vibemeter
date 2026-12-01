@@ -1,6 +1,6 @@
 [package]
 name = "vibemeter"
-version = "0.1.0-preview"
+version = "0.2.0-preview"
 description = "VibeMeter: What each app really costs your computer in memory and CPU, with every helper process counted under its app."
 authors = ["Ted K. Johansen"]
 license = "AGPL-3.0-only"

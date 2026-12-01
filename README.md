@@ -76,7 +76,7 @@ A real run, trimmed where it says `...`:
 > VibeMeter-cli.exe apps --top 5
 {
   "app": "vibemeter",
-  "version": "0.1.0-preview",
+  "version": "0.2.0-preview",
   "contract": 2,
   "elevated": false,
   "command": "apps",
@@ -138,7 +138,7 @@ SmartScreen may still warn for a while. You can also check that your download ma
 on the release page:
 
 ```powershell
-Get-FileHash .\VibeMeter_0.1.0-preview_x64-setup.exe
+Get-FileHash .\VibeMeter_0.2.0-preview_x64-setup.exe
 ```
 
 ## Building from source
