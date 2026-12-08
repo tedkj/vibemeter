@@ -28,10 +28,17 @@ and temporary files in `%LOCALAPPDATA%\com.tedkj.vibemeter\runs` (run files go a
 its answers (`key`, `path`), its run files and a `--samples` file hold exe paths, which include
 your user folder's name for programs installed in it.
 
+Uninstalling removes the app's files, its Start menu shortcut and its entry in Installed apps. It
+leaves `%APPDATA%\com.tedkj.vibemeter` (settings) and `%LOCALAPPDATA%\com.tedkj.vibemeter` (the
+command line's run files), so a reinstall finds them. Delete those folders if you want them gone.
+
 ## What it connects to
 
 Nothing, unless you press About's "Check this install". That asks getvibeware.com for the signed
 list of VibeMeter's releases and compares your copy with it. Nothing about you or your PC is sent.
+The check does not ask whether the signing certificate was revoked, since that would need the
+network. It compares each file with the signed release list instead. An old copy of that list can
+hide that a newer version exists. It cannot make a changed file pass.
 
 ## From a script or an AI agent
 
@@ -56,6 +63,10 @@ end in `.json`, when its folder does not exist, when it would land in VibeMeter'
 | `end <key>` | Ends that app, as the window's End app does: every one of its processes at once, without being asked to save (a name is not taken, only the exact `key`) |
 | `watch [--for 10m] [--interval 2s] [--app <name>]... [--top 20] [--no-windows] [--samples file.csv]` | Samples every app (or the ones asked for) over a window of time and says who grew, by how much per hour |
 | `start watch ...`, `status <id>`, `stop <id>`, `runs` | The same watch in the background (at most 4 at once), its answer so far, ending it early, and the list |
+
+A background run (`start`) leaves the terminal's job when the job allows it, so it keeps running
+after the terminal closes. `stop <id>` ends it. With `--out <file> --overwrite`, the old file is
+gone once the run starts.
 
 Memory is private bytes (what Task Manager calls the commit size), summed over an app's processes;
 CPU is a share of all cores (`cpu_pct`) or of one core (`cpu_core_pct`). Numbers are raw: bytes,
@@ -132,18 +143,22 @@ itself is unchanged (`--report` included).
 Get the installer from [Releases](https://github.com/tedkj/vibemeter/releases) or from
 [getvibeware.com](https://getvibeware.com). It installs for your user only, without admin rights.
 
-The installer, VibeMeter.exe and its uninstaller are code signed by "Open Source Developer Ted
-Kenneth Johansen" (right-click, Properties, Digital Signatures). The certificate is new, so Windows
-SmartScreen may still warn for a while. You can also check that your download matches the SHA-256
-on the release page:
+The installer, VibeMeter.exe, VibeMeter-cli.exe and the uninstaller are code signed by "Open
+Source Developer Ted Kenneth Johansen" (right-click, Properties, Digital Signatures). The
+certificate is new, so Windows SmartScreen may still warn for a while. You can also check that
+your download matches the SHA-256 on the release page:
 
 ```powershell
 Get-FileHash .\VibeMeter_0.2.2-preview_x64-setup.exe
 ```
 
+Builds are not reproducible yet. The hash and the signature show that your download is the
+published file. They do not show that it was built from this source.
+
 ## Building from source
 
-You need a current stable Rust toolchain on Windows (the MSVC target).
+You need Rust 1.99.1 on Windows (the MSVC target). `rust-toolchain.toml` pins that version, so
+rustup fetches it for you.
 
 ```sh
 cargo build --release --locked
@@ -151,6 +166,13 @@ cargo build --release --locked
 
 The app is then at `target\release\vibemeter.exe`, its command line at
 `target\release\vibemeter-cli.exe`.
+
+The test suites are kept out of this repository. Comments in the code that name a file under
+`tests/` refer to them. Short codes in comments, such as RAB-3, and mentions of SPEC or DECISIONS
+point to the author's own notes, which are not published. `cli_guard.rs`, `cli_core.rs` and
+`cli_runs.rs` are the same files in every VibeWare app, byte for byte. Not every app uses every
+part of them. `cargo audit` reports 0 vulnerabilities, and a handful of "unmaintained" notices for
+crates the UI toolkit (Slint) pulls in.
 
 ### Building the installer
 

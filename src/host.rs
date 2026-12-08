@@ -44,6 +44,8 @@ pub fn wide_path(p: &Path) -> Vec<u16> {
 pub fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
     use windows_sys::Win32::System::Com::CoTaskMemFree;
     use windows_sys::Win32::UI::Shell::SHGetKnownFolderPath;
+    // SAFETY: `id` is a valid GUID and `p` receives the string Windows allocates. It is read only
+    // after a call that succeeded, up to its NUL, and freed once (CoTaskMemFree takes null too).
     unsafe {
         let mut p: windows_sys::core::PWSTR = std::ptr::null_mut();
         let ok = SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut p) == 0;
@@ -136,11 +138,13 @@ pub fn explorer_arg(path: &Path, select: bool) -> Result<std::ffi::OsString, Str
 fn short_name(units: &[u16]) -> Option<Vec<u16>> {
     use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
     let w: Vec<u16> = units.iter().copied().chain(std::iter::once(0)).collect();
+    // SAFETY: `w` is a NUL-terminated wide path. No buffer is passed: the call only says the size.
     let n = unsafe { GetShortPathNameW(w.as_ptr(), std::ptr::null_mut(), 0) };
     if n == 0 {
         return None;
     }
     let mut buf = vec![0u16; n as usize];
+    // SAFETY: `buf` holds `n` units, and `n` is passed as its length.
     let got = unsafe { GetShortPathNameW(w.as_ptr(), buf.as_mut_ptr(), n) };
     (got > 0 && got < n).then(|| buf[..got as usize].to_vec())
 }
@@ -152,6 +156,8 @@ fn shell_open(target: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let file = wide(target);
+    // SAFETY: `info` is zeroed with its cbSize set, and the NUL-terminated `file` it points at
+    // lives through the call. CoInitializeEx only sets up COM for this thread, or leaves it as it is.
     unsafe {
         CoInitializeEx(std::ptr::null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32);
         let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
@@ -174,6 +180,9 @@ pub fn copy_text(text: &str) -> Result<(), String> {
     use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
     let w = wide(&clipboard_text(text));
     let fail = |what: &str| format!("Could not copy ({what}): {}", std::io::Error::last_os_error());
+    // SAFETY: the clipboard is used only while it is open, and closed once. The memory block is
+    // `w.len() * 2` bytes, so copying `w.len()` units stays inside it, and it is written only
+    // while locked. It is freed here only when the clipboard did not take it.
     unsafe {
         // Another program (a clipboard manager) may hold it for a moment: a few short tries.
         let mut open = OpenClipboard(std::ptr::null_mut()) != 0;
@@ -236,6 +245,7 @@ pub fn clock() -> Clock {
     let ft = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
     let mut now = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
     let mut local = now;
+    // SAFETY: both calls take plain FILETIME structs owned here, one to read and one to fill.
     unsafe {
         GetSystemTimeAsFileTime(&mut now);
         if FileTimeToLocalFileTime(&now, &mut local) == 0 {
@@ -266,6 +276,9 @@ pub fn print(text: &str) {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE, WriteConsoleW};
+    // SAFETY: the standard output handle is only compared, never used or closed here. The console
+    // handle belongs to `con`, open for every write and closed when it drops. Each chunk is passed
+    // with its length, and `written` receives the count.
     unsafe {
         let h = GetStdHandle(STD_OUTPUT_HANDLE);
         if !h.is_null() && h != INVALID_HANDLE_VALUE {
@@ -294,6 +307,8 @@ pub fn system_dark() -> bool {
     let value = wide("AppsUseLightTheme");
     let mut data: u32 = 1;
     let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: `key` and `value` are NUL-terminated wide strings. `data` is a u32 and `size` says
+    // so, and RRF_RT_REG_DWORD lets only a DWORD through.
     let r = unsafe {
         RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&mut data as *mut u32).cast(), &mut size)
     };
@@ -376,6 +391,7 @@ pub fn fit_to_work_area(hwnd: isize) -> Option<bool> {
         // SAFETY: a MONITORINFO of its own size for a monitor handle Windows just gave.
         let mut mi: MONITORINFO = unsafe { std::mem::zeroed() };
         mi.cbSize = size_of::<MONITORINFO>() as u32;
+        // SAFETY: `m` is a monitor handle Windows just returned, and `mi` has its cbSize set.
         (unsafe { GetMonitorInfoW(m, &mut mi) } != 0).then(|| px(mi.rcWork))
     };
     // SAFETY: plain Win32 calls on the app's own window handle, each with a struct of its own
