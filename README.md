@@ -87,7 +87,7 @@ A real run, trimmed where it says `...`:
 > VibeMeter-cli.exe apps --top 5
 {
   "app": "vibemeter",
-  "version": "0.2.2-preview",
+  "version": "0.2.3",
   "contract": 2,
   "elevated": false,
   "command": "apps",
@@ -149,7 +149,7 @@ certificate is new, so Windows SmartScreen may still warn for a while. You can a
 your download matches the SHA-256 on the release page:
 
 ```powershell
-Get-FileHash .\VibeMeter_0.2.2-preview_x64-setup.exe
+Get-FileHash .\VibeMeter_0.2.3_x64-setup.exe
 ```
 
 Builds are not reproducible yet. The hash and the signature show that your download is the
