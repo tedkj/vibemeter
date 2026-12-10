@@ -73,7 +73,7 @@ impl Services {
     /// `net::fetch_release_list`, and is the only place that names it.
     pub fn system(fetch: Fetcher<str, Fetched>) -> Services {
         // The exe's identity as this process started from it, taken now, before an install
-        // could replace it, and handed to every check (FED3, RVD7).
+        // could replace it, and handed to every check.
         let started = crate::trust::exe_identity();
         Services {
             source: Box::new(crate::procs::System::new()),
@@ -103,7 +103,7 @@ impl Services {
 /// How often the window looks whether a running check has its answer.
 const CHECK_POLL_MS: u64 = 50;
 
-/// `fetch` on a thread of its own, waited for at most `deadline` (FETCH_DEADLINE, review RAB-3):
+/// `fetch` on a thread of its own, waited for at most `deadline` (FETCH_DEADLINE):
 /// past it the answer is `TimedOut`, whatever the site or a proxy is doing, and the thread is
 /// left to end by itself (the real fetcher's read loop stops at the same deadline, and WinHTTP's
 /// own timeouts bound each step); its late answer goes nowhere.
@@ -198,7 +198,7 @@ struct State {
     toast_gen: HashMap<i32, u32>,
     /// Started blind: the prefs changes sent to the prefs thread, numbered from 1, are kept
     /// until the window has taken the file (`PrefsNews::Read`): one the thread had not taken
-    /// when it read the file is made again on it (R2-MET-2). Not kept once the file is taken (or
+    /// when it read the file is made again on it. Not kept once the file is taken (or
     /// when the start was not blind): no other `Read` comes.
     prefs_sent: Vec<(u64, PrefsChange)>,
     prefs_seq: u64,
@@ -228,8 +228,8 @@ pub struct App {
     check_timer: Timer,
     me: RefCell<std::rc::Weak<App>>,
     /// Wakes the thread that saves the prefs changes queued on the store, in order, onto the
-    /// newest ones on disk (reading prefs.json is the disk too: never on the window's thread;
-    /// sweep 2, C45).
+    /// newest ones on disk (reading prefs.json is the disk too: never on the window's
+    /// thread).
     prefs_tx: mpsc::Sender<()>,
     /// Changes queued on the store whose wake the prefs thread has not handled yet (written, or
     /// found unwritable, by its flush).
@@ -243,7 +243,7 @@ type PrefsChange = crate::prefs::Change<Prefs>;
 /// What the prefs thread tells the window.
 enum PrefsNews {
     /// prefs.json read at last after a blind start, with this window's changes on it: the
-    /// first `n` it sent (the newer ones are made again on it by the window: R2-MET-2).
+    /// first `n` it sent (the newer ones are made again on it by the window).
     Read(Prefs, u64),
     /// prefs.json had gone bad while the window was open: it is kept aside and this window's
     /// prefs written in its place.
@@ -258,11 +258,11 @@ const PREFS_FINISH: Duration = Duration::from_secs(2);
 /// thread once per change. It takes every wake already waiting and writes ONCE for the burst
 /// (`Store::flush`: every queued change put onto the file as read right before the write,
 /// another VibeMeter's changes included, in order; onto this window's own when the file is
-/// garbled or missing; nothing while the file cannot be read: R2-MET-2, the family design).
+/// garbled or missing; nothing while the file cannot be read: the family design).
 /// Started blind (prefs.json there but unreadable), the file is tried again every 2 s and at
 /// every wake, and once it reads the window is handed what it holds with this window's changes
 /// on it and exactly how many of them that is (`Store::sight_counted`, counted from this
-/// thread's start; sweep 2, C43). A file that went bad is told once it is kept aside (C44).
+/// thread's start). A file that went bad is told once it is kept aside.
 /// Once the store is stopped (`finish_prefs_of` gave up) it writes nothing more and ends.
 fn prefs_writer(store: crate::prefs::Store<Prefs>, pending: Arc<std::sync::atomic::AtomicUsize>, tell: impl Fn(PrefsNews) + Send + 'static) -> mpsc::Sender<()> {
     use std::sync::atomic::Ordering;
@@ -310,7 +310,7 @@ fn prefs_writer(store: crate::prefs::Store<Prefs>, pending: Arc<std::sync::atomi
 /// At exit (and in tests): let the prefs writer take every change waiting (at most `limit`), then
 /// write what is unwritten onto the file as it is now, on a thread of its own, waited for at most
 /// `limit` too: a prefs file on a share that stopped answering never holds the window's thread
-/// for good (VibePing PING-8, review X15CON-4). A file that still cannot be read gets nothing (the
+/// for good. A file that still cannot be read gets nothing (the
 /// change is lost, the other instance's prefs are not). When either wait gives up, the store is
 /// stopped (`Store::stop`): after this returns, the only write that can still land is one already
 /// inside `write_atomic` at that moment (whole or not at all; the folder made if missing, so a
@@ -466,7 +466,7 @@ impl App {
         let installed = true;
         std::thread::spawn(move || {
             let local = inspect(&installed);
-            // The exe updated or replaced under this one while it ran: nothing to compare (FED3).
+            // The exe updated or replaced under this one while it ran: nothing to compare.
             let rows = if local.replaced {
                 crate::check::replaced_rows(&release, &local)
             } else {
@@ -561,7 +561,7 @@ impl App {
                 PrefsNews::Read(mut p, taken) => {
                     {
                         // Changes sent after the thread read the file are not in it: made again
-                        // on it, so the window never shows them undone (R2-MET-2).
+                        // on it, so the window never shows them undone.
                         let mut st = self.st.borrow_mut();
                         for (_, f) in st.prefs_sent.iter().filter(|(n, _)| *n > taken) {
                             f(&mut p);
@@ -704,7 +704,7 @@ impl App {
     }
 
     /// A double-click on an app: selected, and its process rows toggled, whatever its two clicks
-    /// did to the selection first (MEA-7: the second click let go of it).
+    /// did to the selection first (the second click let go of it).
     fn row_opened(&self, i: i32) {
         let Some(RowRef::App(k)) = usize::try_from(i).ok().and_then(|i| self.st.borrow().rows.get(i).cloned()) else { return };
         self.st.borrow_mut().selected = Some(k.clone());
@@ -896,7 +896,7 @@ impl App {
         };
         let n = ids.len();
         let out = (self.svc.end)(&ids);
-        // Counted as they ended (window round 1): only what this End ended is "Ended"; one that
+        // Counted as they ended: only what this End ended is "Ended"; one that
         // had ended on its own meanwhile is said apart.
         let gone = if out.gone == 0 { String::new() } else { format!(" {} had already ended.", out.gone) };
         if out.refused > 0 {
@@ -945,7 +945,7 @@ impl App {
     /// One change to the prefs (a setter, never a toggle: it may be made again): at once in
     /// memory (this window's own choices), and saved by the prefs thread onto the newest saved
     /// ones, which may hold another instance's changes. Numbered, and kept while the window
-    /// waits for a blind start's file (R2-MET-2). Numbered and queued here, on the window's
+    /// waits for a blind start's file. Numbered and queued here, on the window's
     /// thread, one right after the other: the store's count (`Store::sight_counted`) is this
     /// number, so the window puts on again exactly the changes the file it is handed lacks.
     fn save_prefs(&self, change: impl Fn(&mut Prefs) + Send + Sync + 'static) {
@@ -1386,7 +1386,7 @@ fn summary(f: &Frame) -> SummaryInfo {
     let in_ram = t.ram_total.saturating_sub(t.ram_available);
     SummaryInfo {
         ready: true,
-        // Physical memory in use, a real part of the RAM it is shown against (MEA-4): committed
+        // Physical memory in use, a real part of the RAM it is shown against: committed
         // memory counts the page file too and often exceeds the RAM.
         memory: s(bytes(in_ram)),
         memory_sub: s(format!("of {} RAM", bytes(t.ram_total))),
@@ -1408,9 +1408,9 @@ fn summary(f: &Frame) -> SummaryInfo {
             (_, false) => bytes(t.engines_private),
         }),
         // While engine files are still to be read (the per-refresh caps) the figure is partial,
-        // and says so (sweep 2, C25).
-        // Apps whose exe could not be read are an answer (unknown), said after the count
-        // (R2-MET-1).
+        // and says so.
+        // Apps whose exe could not be read are an answer (unknown), said after the
+        // count.
         engines_sub: s(match (t.engines_apps, t.reading > 0, t.unread) {
             (0, false, 0) => "no app runs one".to_string(),
             (0, false, u) => format!("none found, {u} not read"),

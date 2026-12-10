@@ -86,7 +86,7 @@ pub fn app_tags(members: &[&Proc], roots: &[&Proc]) -> Tags {
             t |= Tags::JAVA;
         }
         // Chromium's helper processes (`--type=`), but not the WebView2 runtime's or Qt
-        // WebEngine's own (an embedded engine is named as itself, MEA-2).
+        // WebEngine's own (an embedded engine is named as itself).
         if p.cmd.typ.is_some() && !webview_runtime && !qt_helper {
             chromium_kids = true;
             cef_dir |= p.dir.cef;
@@ -119,7 +119,7 @@ pub fn app_name(p: &Proc) -> String {
     }
     let n: &str = &p.name;
     // Split only where a character starts: a name ending in CJK (no ".exe") has no character
-    // boundary 4 bytes from its end, and a byte slice there panics (IN-VibeMeter-1).
+    // boundary 4 bytes from its end, and a byte slice there panics.
     let stem = match n.len().checked_sub(4).and_then(|i| n.split_at_checked(i)) {
         Some((stem, ext)) if !stem.is_empty() && ext.eq_ignore_ascii_case(".exe") => stem,
         _ => n,

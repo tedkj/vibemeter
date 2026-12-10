@@ -81,7 +81,7 @@ pub fn table_text(f: &Frame, show_windows: bool, version: &str, when: &str) -> S
     let mut apps: Vec<&AppStat> = f.apps.iter().filter(|a| show_windows || !a.windows).collect();
     apps.sort_by(|a, b| b.private.cmp(&a.private).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.key.cmp(&b.key)));
     // Both numbers: every process on the PC, and how many of them the apps counted hold (the
-    // Windows group is not one of them), so the PROCS column adds up to one of them (FEC7).
+    // Windows group is not one of them), so the PROCS column adds up to one of them.
     let held: usize = f.apps.iter().filter(|a| !a.windows).map(|a| a.members.len()).sum();
     let mut s = format!("VibeMeter {version} · {when} · {} processes, {} of them in {} apps\n", count(t.processes as u64), count(held as u64), count(t.apps as u64));
     let cpu = t.cpu.map(|c| format!("{} %", percent(c))).unwrap_or_else(|| "—".into());

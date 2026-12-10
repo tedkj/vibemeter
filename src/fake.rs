@@ -72,7 +72,7 @@ impl P {
         self.0.path = None;
         self
     }
-    /// Its exe's files could not be read (answered unknown: R2-MET-1).
+    /// Its exe's files could not be read (answered unknown).
     pub fn files_unknown(mut self) -> P {
         self.0.files_unknown = true;
         self

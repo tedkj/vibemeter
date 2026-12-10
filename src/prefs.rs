@@ -1,12 +1,12 @@
 //! A small JSON file the app remembers things in (theme, window choices, recent entries).
 //! Missing or garbled means defaults, but a garbled file is never written over: the first write
-//! keeps it aside as `prefs.json.broken` (VibeBackup BA-3, VibeVerify VEA-6, audit MEA-3), and
+//! keeps it aside as `prefs.json.broken`, and
 //! the window says so (a file that turns garbled while the window is open too: `take_garbled`).
 //! A file that is there but cannot be read right now is never overwritten. The window's changes
 //! are kept as changes, not as a merged value: every write reads the file afresh and puts the
 //! unwritten changes onto what it read, so another instance's prefs stay, even when this window
-//! started on defaults because the file could not be read then (sweep 2, C43; R2-MET-2, the
-//! family design of VibeTrace R2-TRACE-1). A start like that leaves the store `blind` until the
+//! started on defaults because the file could not be read then (the family design, from
+//! VibeTrace). A start like that leaves the store `blind` until the
 //! file reads (`sight`), so the window can take what it holds. Writes happen off the UI thread,
 //! whole or not at all.
 
@@ -95,7 +95,7 @@ pub fn read<T: DeserializeOwned + Default>(path: &Path) -> std::io::Result<T> {
 /// neither a second instance writing at the same moment nor a file of the user's that happens to
 /// have its name is ever written into or removed: a name already taken moves on to the next.
 /// It is on the disk (`sync_all`, FlushFileBuffers) before it takes the name, so a power cut
-/// right after cannot leave the name on zeros (FS10), and it is removed on every error. std's
+/// right after cannot leave the name on zeros, and it is removed on every error. std's
 /// rename replaces with POSIX semantics on NTFS: a reader holding the file open (another
 /// instance, a scanner) does not block it, where MoveFileExW is refused. The new file takes the
 /// folder's attributes and ACL, as before.
@@ -180,7 +180,7 @@ impl<T: Serialize + DeserializeOwned + Default + Clone + PartialEq + Send + 'sta
     /// written one is in the file it read (it holds the store's write, so no write lands
     /// between), every unwritten one is put on, and the count is taken under the changes' lock
     /// while they are put on. The prefs writer tells the window that number, and the window puts
-    /// on again exactly its own changes numbered above it (R2-MET-2): none twice, none skipped.
+    /// on again exactly its own changes numbered above it: none twice, none skipped.
     pub fn sight_counted(&self) -> Option<(T, u64)> {
         if !self.blind() {
             return None;

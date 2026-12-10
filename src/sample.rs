@@ -87,7 +87,7 @@ pub struct Totals {
     /// Processes whose engines are still to be read: the engine figures are partial.
     pub reading: usize,
     /// Apps (not the Windows group) with a process whose exe files could not be read: unknown
-    /// whether they run an engine (R2-MET-1).
+    /// whether they run an engine.
     pub unread: usize,
 }
 

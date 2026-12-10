@@ -95,7 +95,7 @@ pub fn report_now() -> String {
     report::table_text(&report_frame(), true, VERSION, &host::clock().date_time_text())
 }
 
-/// What `--report` prints from: every module list and exe file read at once (NEW-1: the
+/// What `--report` prints from: every module list and exe file read at once (the
 /// window's per-refresh caps left a report with almost no engine tags).
 pub fn report_frame() -> sample::Frame {
     use procs::Source;

@@ -90,7 +90,7 @@ pub struct Proc {
     /// The full image path, as text; None when it cannot be read.
     pub path: Option<Arc<str>>,
     /// The same path exactly as Windows gave it (a name with a lone surrogate stays that name):
-    /// what Explorer is handed (sweep 2, C36).
+    /// what Explorer is handed.
     pub exe: Option<Arc<std::ffi::OsStr>>,
     pub session: u32,
     pub threads: u32,
@@ -114,7 +114,7 @@ pub struct Proc {
     pub dir: Dir,
     /// Its exe's version info and folder could not be read in `FILES_TRIES` tries (an ACL that
     /// denies the user, a folder whose traverse is denied): unknown, an answer, not "still to
-    /// be read" (R2-MET-1).
+    /// be read".
     pub files_unknown: bool,
 }
 
@@ -151,9 +151,9 @@ pub struct Raw {
     pub windows_dir: String,
     /// Processes whose engine files (modules, the exe and its folder) are still to be read,
     /// past the window's per-sample caps: engine tags and counts are partial while it is above
-    /// 0 (sweep 2, C25). The module clause waits for processes 3 s old; an exe's files are
+    /// 0. The module clause waits for processes 3 s old; an exe's files are
     /// counted from its first sample. One whose files could not be read in `FILES_TRIES` tries is
-    /// answered (`Proc::files_unknown`), not counted (R2-MET-1).
+    /// answered (`Proc::files_unknown`), not counted.
     pub reading: usize,
 }
 
@@ -176,8 +176,8 @@ pub struct Ended {
 /// bidirectional embeddings, overrides, isolates and marks, zero-width spaces and line
 /// separators, the soft hyphen and the Unicode tag characters (U+E0000..U+E007F). The joiners
 /// U+200C (ZWNJ) and U+200D (ZWJ) are not among them: emoji sequences and Persian, Arabic and
-/// Indic names need them (family rule, 2026-10-20). The template's `text.rs` function as is
-/// (IN-VibeMeter-2).
+/// Indic names need them (family rule, 2026-10-20). The template's `text.rs`
+/// function as is.
 pub fn invisible(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}')
@@ -185,8 +185,8 @@ pub fn invisible(c: char) -> bool {
 
 /// Text from outside (process and exe names, version info, service names) as it may be shown:
 /// invisible characters gone, runs of whitespace (a newline or tab included) one space,
-/// trimmed, at most `max` characters (an ellipsis marks a cut). The template's `clean_max`
-/// (IN-VibeMeter-2).
+/// trimmed, at most `max` characters (an ellipsis marks a cut). The template's
+/// `clean_max`.
 pub fn clean(s: &str, max: usize) -> String {
     let mut out = String::with_capacity(s.len().min(max * 4));
     let mut space = false;
@@ -225,13 +225,13 @@ pub fn clean(s: &str, max: usize) -> String {
 }
 
 /// A path as shown (window, report): cleaned as other outside text, at most 2048 characters
-/// (IN-VibeMeter-2). The path itself, which Explorer is handed, stays as Windows gave it.
+///. The path itself, which Explorer is handed, stays as Windows gave it.
 pub fn shown_path(p: &str) -> String {
     clean(p, 2048)
 }
 
 /// The `want` bytes VerQueryValueW points at, cut to the part inside the version block `data`
-/// (IN-VibeMeter-3, as VibePath's `within`): the pointer and length come from the file's own
+/// (as VibePath's `within`): the pointer and length come from the file's own
 /// resource, so a damaged one can name more than the block holds, or a place outside it.
 /// Nothing outside it: empty.
 pub fn within(data: &[u8], at: usize, want: usize) -> &[u8] {
@@ -285,7 +285,7 @@ struct Facts {
 /// counts as protected.
 const DETAIL_TRIES: u8 = 3;
 /// An exe whose version info or folder could not be read is tried in this many samples, then
-/// counts as answered "unknown" (R2-MET-1: else BROWSER ENGINES says "so far" for its whole
+/// counts as answered "unknown" (else BROWSER ENGINES says "so far" for its whole
 /// life). Each new process of that exe tries again: nothing is cached from a failure.
 const FILES_TRIES: u8 = 3;
 
@@ -346,7 +346,7 @@ impl System {
     }
 
     /// For the command line: `for_report`, with each exe's version info read through the guard
-    /// (B-Meter-1: `win::version_info_guarded`, nothing followed).
+    /// (`win::version_info_guarded`, nothing followed).
     pub fn for_companion() -> System {
         System { guarded: true, ..System::for_report() }
     }
@@ -356,8 +356,8 @@ impl System {
     }
 
     /// The exe's version info, cached per exe (`path` its text, `exe` the exact path it is
-    /// read by: sweep 2, C34). A read that failed (the file in use, access denied) is unknown,
-    /// never "none": not cached, tried again (sweep 2, C24).
+    /// read by). A read that failed (the file in use, access denied) is unknown,
+    /// never "none": not cached, tried again.
     fn version_of(&mut self, path: &str, exe: &std::ffi::OsStr) -> Result<Option<Arc<Version>>, ()> {
         let key = path.to_lowercase();
         if let Some(v) = self.versions.get(&key) {
@@ -381,7 +381,7 @@ impl System {
     }
 
     /// The engine files beside the exe, cached per folder. A look that failed is unknown, not
-    /// "no such file": not cached, tried again (sweep 2, C24).
+    /// "no such file": not cached, tried again.
     fn dir_of(&mut self, path: &str, exe: &std::ffi::OsStr) -> Result<Dir, ()> {
         let Some(key) = std::path::Path::new(path).parent().map(|d| d.to_string_lossy().to_lowercase()) else { return Ok(Dir::default()) };
         if let Some(d) = self.dirs.get(&key) {
@@ -474,7 +474,7 @@ impl Source for System {
                                 self.exe_mods.insert(k, m);
                             }
                         }
-                        // A refused read says nothing about the exe (MEA-1): its siblings are
+                        // A refused read says nothing about the exe: its siblings are
                         // still read, and their answer is this one's too.
                         None => f.mods_denied = true,
                     }
@@ -612,7 +612,7 @@ mod win {
         let h = unsafe { OpenProcess(access, 0, pid) };
         // Not `then_some(Handle(h))`: that builds the Handle first and drops it, running
         // CloseHandle(NULL) on every failed open, which overwrites the last error a caller reads
-        // next and breaks into an attached debugger (FA9; VibePort's fix).
+        // next and breaks into an attached debugger (VibePort's fix).
         if h.is_null() { None } else { Some(Handle(h)) }
     }
 
@@ -920,7 +920,7 @@ mod win {
         const DRIVE_REMOTE: u32 = 4;
         let b = path.as_bytes();
         // `get`, not `[..3]`: a third byte inside a character ("C:é") would panic, and with
-        // panic = "abort" end the app (sweep 2, C48).
+        // panic = "abort" end the app.
         let Some(root) = path.get(..3).filter(|_| !path.starts_with("\\\\") && b[1] == b':') else {
             return false;
         };
@@ -929,7 +929,7 @@ mod win {
     }
 
     /// Whether a file is there: None when the look failed (access denied, a share's hiccup):
-    /// unknown, never "not there" (sweep 2, C23).
+    /// unknown, never "not there".
     pub fn exists(p: &std::path::Path) -> Option<bool> {
         use windows_sys::Win32::Storage::FileSystem::{GetFileAttributesW, INVALID_FILE_ATTRIBUTES};
         let w = wide_path(p);
@@ -965,7 +965,7 @@ mod win {
         read_version(&wide_path(path))
     }
 
-    /// The command line's route to an exe's version info (B-Meter-1): the image path judged by
+    /// The command line's route to an exe's version info: the image path judged by
     /// the guard first (the path rule with no server known: a share or a device is never read;
     /// then walked from its drive down, each step opened relative to the one above it, a junction
     /// onto a local disk judged by its target, a symbolic link, a network drive or a cloud
@@ -1030,7 +1030,7 @@ mod win {
                 return if no_version(windows_sys::Win32::Foundation::GetLastError()) { Ok(None) } else { Err(()) };
             }
             // The value's address and its length (bytes for Translation, characters for a
-            // string): read only through `within`, never past the block (IN-VibeMeter-3).
+            // string): read only through `within`, never past the block.
             let query = |sub: &str| -> Option<(usize, u32)> {
                 let s = wide(sub);
                 let mut p: *mut core::ffi::c_void = std::ptr::null_mut();
