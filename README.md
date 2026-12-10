@@ -94,7 +94,7 @@ A real run, trimmed where it says `...`:
 > VibeMeter-cli.exe apps --top 5
 {
   "app": "vibemeter",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "contract": 2,
   "elevated": false,
   "command": "apps",
@@ -155,7 +155,7 @@ Source Developer Ted Kenneth Johansen" (right-click, Properties, Digital Signatu
 your download matches the SHA-256 on the release page:
 
 ```powershell
-Get-FileHash .\VibeMeter_0.2.4_x64-setup.exe
+Get-FileHash .\VibeMeter_0.2.5_x64-setup.exe
 ```
 
 Builds are not reproducible yet. The hash and the signature show that your download is the
