@@ -6,6 +6,7 @@
 use crate::check::{Dot, Fetched, Local, Release, Rows};
 use crate::format::{self, bytes, count, cpu_cell, percent};
 use crate::host::Clock;
+use crate::portable::Mode;
 use crate::procs::{Ended, Ident, Source};
 use crate::report;
 use crate::sample::{AppStat, Frame, Meter};
@@ -21,6 +22,9 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
+
+/// What Windows records of any program it runs: said in the Portable chip's tip.
+const PORTABLE_TRACE: &str = "Nothing goes to this PC's profile or registry, but Windows still records that a program ran (Prefetch, recent-programs lists).";
 
 /// The refresh while the window is focused and sorted by CPU.
 pub const FAST_MS: u64 = 1000;
@@ -63,6 +67,8 @@ pub struct Services {
     pub fetch: Fetcher<str, Fetched>,
     /// What the check holds the list to: the app, its version, the list's key, the code signer.
     pub release: Release,
+    /// Installed, or portable (settings beside the exe; read-only: in memory).
+    pub mode: Mode,
 }
 
 /// A blocking call the check's worker makes.
@@ -71,7 +77,7 @@ pub type Fetcher<A, R> = Arc<dyn Fn(&A) -> R + Send + Sync>;
 impl Services {
     /// The real services. `fetch` is the release-list fetcher: `main` hands in the exe's
     /// `net::fetch_release_list`, and is the only place that names it.
-    pub fn system(fetch: Fetcher<str, Fetched>) -> Services {
+    pub fn system(mode: Mode, fetch: Fetcher<str, Fetched>) -> Services {
         // The exe's identity as this process started from it, taken now, before an install
         // could replace it, and handed to every check.
         let started = crate::trust::exe_identity();
@@ -96,6 +102,7 @@ impl Services {
             inspect: Arc::new(move |installed: &bool| crate::trust::inspect_from(started, &crate::trust::own_exe(), *installed)),
             fetch,
             release: Release::this(),
+            mode,
         }
     }
 }
@@ -388,13 +395,24 @@ impl App {
         ui.set_toasts(ModelRc::from(app.toasts.clone()));
         ui.set_check_rows(ModelRc::from(app.check_rows.clone()));
         app.show_rows(&Rows::idle());
-        // About's version line (no portable mode: always the installed copy).
         let bits = if cfg!(target_pointer_width = "64") { "64-bit" } else { "32-bit" };
-        ui.set_about_line(s(format!("version {} · {bits} · installed for you", crate::VERSION)));
+        let how = if app.svc.mode.portable() { "portable" } else { "installed for you" };
+        ui.set_about_line(s(format!("version {} · {bits} · {how}", crate::VERSION)));
+        // The Portable chip, and where a portable copy keeps its settings.
+        ui.set_portable(app.svc.mode.portable());
+        let data = app.svc.mode.dir().map(|d| crate::text::clean_max(&d.join(crate::portable::DATA).to_string_lossy(), 2048)).unwrap_or_default();
+        ui.set_portable_tip(s(match &app.svc.mode {
+            Mode::Portable { .. } => format!("Settings are kept in {data}. {PORTABLE_TRACE}"),
+            Mode::ReadOnly { .. } => format!("{data} cannot be written: settings are kept until VibeMeter closes. {PORTABLE_TRACE}"),
+            Mode::Installed => String::new(),
+        }));
         app.wire(ui);
         app.show_prefs();
         if app.store.broken() {
             app.toast("prefs.json could not be read: the settings are back to their defaults, and the old file will be kept as prefs.json.broken", ToastKind::Error);
+        }
+        if matches!(app.svc.mode, Mode::ReadOnly { .. }) {
+            app.toast("Portable, read-only: settings will not be kept.", ToastKind::Info);
         }
         let interval = app.wanted_interval();
         app.st.borrow_mut().interval_ms = interval;
@@ -462,8 +480,8 @@ impl App {
         self.st.borrow_mut().check_rx = Some(rx);
         ui.set_checking(true);
         let (inspect, fetch, release) = (self.svc.inspect.clone(), self.svc.fetch.clone(), self.svc.release.clone());
-        // No portable mode: always the installed copy, so the uninstaller is checked too.
-        let installed = true;
+        // Installed: the uninstaller and the command line are checked too; portable: the exe alone.
+        let installed = !self.svc.mode.portable();
         std::thread::spawn(move || {
             let local = inspect(&installed);
             // The exe updated or replaced under this one while it ran: nothing to compare.
@@ -1102,7 +1120,8 @@ impl App {
             ms => format!("every {} s", ms / 1000),
         };
         let why = if st.interval_ms != st.prefs.refresh_s as u64 * 1000 { " (sorted by CPU)" } else { "" };
-        format!("VibeMeter itself: {own_mem}{own_cpu} · refreshed {every}{why}")
+        let line = format!("VibeMeter itself: {own_mem}{own_cpu} · refreshed {every}{why}");
+        if self.svc.mode.portable() { format!("Portable · {line}") } else { line }
     }
 
     fn table(&self, f: &Frame, sort: SortKey, asc: bool) -> (Vec<TableRow>, Vec<RowRef>) {

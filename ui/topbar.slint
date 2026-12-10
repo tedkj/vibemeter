@@ -58,8 +58,40 @@ component Tile inherits Chamfer {
     if root.tooltip != "": TipArea { tooltip: root.tooltip; }
 }
 
+// "Portable": the copy runs from a stick, settings beside the exe (VibeRepos').
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <string> tooltip;
+    height: 22px;
+    width: lay.preferred-width;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    accessible-description: root.tooltip;
+    Chamfer {
+        width: 100%;
+        height: 100%;
+        stroke: Theme.line-strong;
+        cut: 5px;
+    }
+    lay := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.text;
+            font-family: Type.mono;
+            font-size: Type.small;
+            color: Theme.ink-2;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    TipArea { tooltip: root.tooltip; }
+}
+
 export component TopBar inherits Rectangle {
     in property <SummaryInfo> s;
+    in property <bool> portable;
+    in property <string> portable-tip;
     in property <bool> inert;
     callback options();
     callback toggle-theme();
@@ -67,7 +99,10 @@ export component TopBar inherits Rectangle {
     height: 64px;
     background: Theme.bg;
 
+    // Placed (x set), so the bar's own contents never size it: the window's width does, and the
+    // Portable chip below can go by that width.
     HorizontalLayout {
+        x: 0;
         padding-left: 14px;
         padding-right: 10px;
         spacing: 8px;
@@ -122,6 +157,12 @@ export component TopBar inherits Rectangle {
             }
         }
         Rectangle { horizontal-stretch: 1; }
+        // The bar is full at the window's narrowest: below this width the chip stays out (the status
+        // line still starts with "Portable"), so Options, Theme and About are never pushed off.
+        if root.portable && root.width >= 1110px: VerticalLayout {
+            alignment: center;
+            Badge { text: "Portable"; tooltip: root.portable-tip; }
+        }
         VerticalLayout {
             alignment: center;
             IconButton {

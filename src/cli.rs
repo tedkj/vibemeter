@@ -300,6 +300,10 @@ pub struct Services {
     /// The app's folders (`folders`): run files go to `local_data\runs`; nothing is written into
     /// either but the run machinery's own files.
     pub paths: crate::host::Paths,
+    /// The other place the window's folders could be (installed or portable): never written into.
+    pub also: Vec<PathBuf>,
+    /// A portable copy's exe folder: its `VibeMeter-data` is made right before the first write.
+    pub portable: Option<PathBuf>,
     pub spawn: Spawn,
     /// Whether the process of this id, started then (ms since 1970, when known), still runs.
     pub alive: Box<dyn Fn(u32, Option<i64>) -> bool>,
@@ -320,7 +324,8 @@ pub struct Services {
 
 impl Services {
     /// The real services: the system's processes and clocks, these folders.
-    pub fn system(paths: crate::host::Paths) -> Services {
+    pub fn system(home: Home) -> Services {
+        let Home { paths, also, portable } = home;
         let elevated = guard::elevation();
         Services {
             source: Box::new(|| Box::new(crate::procs::System::for_companion())),
@@ -329,6 +334,8 @@ impl Services {
             now_ms: Box::new(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)),
             offset: core::local_offset_min,
             paths,
+            also,
+            portable,
             spawn: Box::new(cli_runs::spawn_detached),
             alive: Box::new(cli_runs::process_alive),
             probe: Box::new(guard::probe),
@@ -364,19 +371,40 @@ impl Services {
     }
 }
 
-/// The app's own folders, as the window has them but fetched without Windows checking that they
-/// are there (`host::paths_unverified`: a profile redirected to a share is never contacted;
-/// `cli_guard::on_this_pc` judges them), or a dev home's in a dev-hooks build with VIBEMETER_DEV_HOME
-/// set, as the window's `main` takes it.
-pub fn folders() -> crate::host::Paths {
+/// Where the window keeps its folders, as the command line takes them.
+#[derive(Clone, Debug)]
+pub struct Home {
+    /// The app's folders: the profile's, a portable copy's beside its exe, or a dev home's.
+    pub paths: crate::host::Paths,
+    /// The other place the window's folders could be (installed or portable): never written into.
+    pub also: Vec<PathBuf>,
+    /// A portable copy's exe folder.
+    pub portable: Option<PathBuf>,
+}
+
+/// The app's own folders, as the window takes them: the profile's (fetched without Windows
+/// checking that they are there, `host::paths_unverified`: a profile redirected to a share is
+/// never contacted; `cli_guard::on_this_pc` judges them), or a portable copy's beside the exe (a
+/// `portable` file there, or a removable disk: `portable::has_marker`, `portable::on_removable`,
+/// decided without the window's `detect`, which writes a probe file), or a dev home's in a dev-hooks
+/// build with VIBEMETER_DEV_HOME set, as the window's `main` takes it.
+pub fn folders() -> Home {
+    let exe = crate::portable::final_path(&std::env::current_exe().unwrap_or_default());
+    let installed = crate::host::paths_unverified();
+    let dir = exe.parent().map(Path::to_path_buf);
+    let portable = dir.as_deref().filter(|d| crate::portable::has_marker(d) || crate::portable::on_removable(&exe)).map(Path::to_path_buf);
+    let beside = dir.as_deref().map(crate::portable::paths);
     #[allow(unused_mut)]
-    let mut p = crate::host::paths_unverified();
+    let mut home = match portable {
+        Some(d) => Home { paths: crate::portable::paths(&d), also: vec![installed.config, installed.local_data], portable: Some(d) },
+        None => Home { paths: installed, also: beside.map(|b| vec![b.config, b.local_data]).unwrap_or_default(), portable: None },
+    };
     // Live checks only: a dev home stands in for the profile's folders. Never in a shipped build.
     #[cfg(feature = "dev-hooks")]
-    if let Some(home) = std::env::var_os("VIBEMETER_DEV_HOME").map(PathBuf::from) {
-        p = crate::host::Paths { config: home.join("config"), local_data: home.join("local") };
+    if let Some(h) = std::env::var_os("VIBEMETER_DEV_HOME").map(PathBuf::from) {
+        home = Home { paths: crate::host::Paths { config: h.join("config"), local_data: h.join("local") }, also: Vec::new(), portable: None };
     }
-    p
+    home
 }
 
 /// What the shared run machinery needs from VibeMeter: its error type, its path rule and reader,
@@ -648,6 +676,14 @@ fn body(l: Line, call: &Call, svc: &Services) -> Outcome<J> {
     {
         return Outcome::fail(f);
     }
+    // A fresh portable copy whose window never ran has no VibeMeter-data yet: it is made right
+    // before the first write (a background run's files). A failure is left to the run machinery,
+    // which then refuses the write in its own words (a write-protected stick, say).
+    if matches!(l, Line::Start(..) | Line::Detached { .. })
+        && let Some(dir) = &svc.portable
+    {
+        let _ = crate::portable::make_data_root(dir);
+    }
     let r = match l {
         // core answers help and version itself.
         Line::Core => return Outcome { result: None, error: None },
@@ -699,10 +735,13 @@ fn off_pc(svc: &Services) -> Vec<PathBuf> {
 
 // ---------- VibeMeter's own folders off this PC (a profile kept on a server) ----------
 
-/// VibeMeter's own folders: settings and local data. Judged by `cli_guard::on_this_pc` (text and
-/// the guard's walk; one off this PC is never opened).
+/// VibeMeter's own folders: settings and local data, and the other place the window's folders could
+/// be (installed or portable). Judged by `cli_guard::on_this_pc` (text and the guard's walk; one off
+/// this PC is never opened).
 fn own_folders(svc: &Services) -> Vec<PathBuf> {
-    vec![svc.paths.config.clone(), svc.paths.local_data.clone()]
+    let mut own = vec![svc.paths.config.clone(), svc.paths.local_data.clone()];
+    own.extend(svc.also.iter().cloned());
+    own
 }
 
 /// The refusal of a command that needs VibeMeter's own data folder (its runs folder) when it is

@@ -15,6 +15,7 @@ pub mod format;
 pub mod group;
 pub mod host;
 pub mod launch;
+pub mod portable;
 pub mod prefs;
 pub mod procs;
 pub mod report;
@@ -49,7 +50,8 @@ impl Default for Columns {
     }
 }
 
-/// What the window remembers between runs (prefs.json in %APPDATA%\com.tedkj.vibemeter).
+/// What the window remembers between runs (prefs.json in %APPDATA%\com.tedkj.vibemeter, or in
+/// VibeMeter-data\config beside a portable exe).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {

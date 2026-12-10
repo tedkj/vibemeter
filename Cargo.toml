@@ -64,6 +64,9 @@ windows-sys = { version = "0.101", features = [
     "Win32_Graphics_Dwm",
     "Win32_Storage_FileSystem",
     "Win32_System_Console",
+    # Portable mode: whether the exe's disk is a stick or a card (its bus).
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
     "Win32_System_LibraryLoader",
     "Win32_System_ProcessStatus",
     "Win32_System_Services",
