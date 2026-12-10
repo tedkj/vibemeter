@@ -144,8 +144,7 @@ Get the installer from [Releases](https://github.com/tedkj/vibemeter/releases) o
 [getvibeware.com](https://getvibeware.com). It installs for your user only, without admin rights.
 
 The installer, VibeMeter.exe, VibeMeter-cli.exe and the uninstaller are code signed by "Open
-Source Developer Ted Kenneth Johansen" (right-click, Properties, Digital Signatures). The
-certificate is new, so Windows SmartScreen may still warn for a while. You can also check that
+Source Developer Ted Kenneth Johansen" (right-click, Properties, Digital Signatures). You can also check that
 your download matches the SHA-256 on the release page:
 
 ```powershell
