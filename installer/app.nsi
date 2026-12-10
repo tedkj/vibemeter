@@ -402,7 +402,8 @@ Var Lost
 
 ; Settings (%APPDATA%\com.tedkj.vibemeter) and local state (%LOCALAPPDATA%\com.tedkj.vibemeter)
 ; stay: a reinstall finds them where they were. An install on a removable disk runs portable
-; (portable.rs), so its settings are in ${NAME}-data beside the exe: they stay too, and the
+; (portable.rs), so its settings and the command line's watch runs are in ${NAME}-data beside the
+; exe: they stay too, and the
 ; uninstaller says where.
 Section "Uninstall"
   ; The check is the act: each exe and old copy is held (nothing can start it from then on) and
@@ -495,7 +496,7 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   ${If} ${FileExists} "$INSTDIR\${NAME}-data\*.*"
-    DetailPrint "Your settings were kept in $INSTDIR\${NAME}-data."
-    MessageBox MB_OK|MB_ICONINFORMATION "${NAME} is uninstalled. Your settings were kept in $INSTDIR\${NAME}-data. Delete that folder if you don't need them any more." /SD IDOK
+    DetailPrint "Your settings and any background watch reports were kept in $INSTDIR\${NAME}-data."
+    MessageBox MB_OK|MB_ICONINFORMATION "${NAME} is uninstalled. Your settings and any background watch reports were kept in $INSTDIR\${NAME}-data. Delete that folder if you don't need them any more." /SD IDOK
   ${EndIf}
 SectionEnd

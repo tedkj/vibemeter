@@ -678,11 +678,18 @@ fn body(l: Line, call: &Call, svc: &Services) -> Outcome<J> {
     }
     // A fresh portable copy whose window never ran has no VibeMeter-data yet: it is made right
     // before the first write (a background run's files). A failure is left to the run machinery,
-    // which then refuses the write in its own words (a write-protected stick, say).
-    if matches!(l, Line::Start(..) | Line::Detached { .. })
-        && let Some(dir) = &svc.portable
+    // which then refuses the write in its own words (a write-protected stick, say). A link at that
+    // name is refused for every command that uses the runs folder: the shared library would go
+    // through it.
+    if let Some(dir) = &svc.portable
+        && matches!(l, Line::Start(..) | Line::Detached { .. } | Line::Status(_) | Line::Stop(_) | Line::Runs(_))
     {
-        let _ = crate::portable::make_data_root(dir);
+        if matches!(l, Line::Start(..) | Line::Detached { .. }) {
+            let _ = crate::portable::make_data_root(dir);
+        }
+        if crate::portable::data_root_is_link(dir) {
+            return Outcome::fail(Failure::refused("VibeMeter-data beside the exe leads elsewhere through a link, which the command line never follows, so nothing was done.", "link").with_path(&dir.join(crate::portable::DATA)));
+        }
     }
     let r = match l {
         // core answers help and version itself.
