@@ -1173,7 +1173,7 @@ impl App {
                 kind: if a.windows { 1 } else { 0 },
                 name: s(&a.name),
                 note: s(if a.windows {
-                    "system and services".to_string()
+                    "system, services, other accounts".to_string()
                 } else if a.roots.len() > 1 {
                     format!("{} instances", a.roots.len())
                 } else if a.roots.first().is_some_and(|&r| !f.procs[r].readable) {

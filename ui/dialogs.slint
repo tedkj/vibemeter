@@ -46,7 +46,7 @@ export component OptionsDialog {
             color: Theme.ink-3;
         }
         Checkbox {
-            text: "Show the Windows group (system processes and services)";
+            text: "Show the Windows group (system, services, other accounts)";
             checked: root.show-windows;
             controlled: true;
             toggled(v) => { root.option(1, v ? 1 : 0); }

@@ -59,7 +59,7 @@ pub struct Prefs {
     pub theme: Option<String>,
     /// Seconds between refreshes: 1, 2 or 5.
     pub refresh_s: u32,
-    /// The Windows group (system processes and services) in the table.
+    /// The Windows group (system, services, other accounts) in the table.
     pub show_windows: bool,
     pub columns: Columns,
 }
