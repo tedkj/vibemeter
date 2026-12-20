@@ -6,7 +6,9 @@
 //! (Steam and the like), or one whose parent is gone. Helpers never stand alone: Chromium's
 //! `--type=` processes, the WebView2 runtime, console hosts, Qt WebEngine and CEF
 //! subprocesses, and any windowless child running its parent's own exe (Firefox, Explorer)
-//! join their parent. Services, session 0 and Windows' own processes go to the Windows group.
+//! join their parent. Services, session 0 and Windows' own processes go to the Windows group, and
+//! so does what runs in another signed-in account's session that VibeMeter cannot read: none of it
+//! is the user's own app, and none of it could be ended from here.
 //! A parent link counts only when the parent started before the child: a PID reused by a
 //! newer process never adopts an older one's children. Several instances of one program
 //! (two Notepads) are one app.
@@ -79,6 +81,8 @@ struct Tree<'a> {
     procs: &'a [Proc],
     by_pid: HashMap<u32, usize>,
     windows_dir: &'a str,
+    /// The session VibeMeter itself runs in, when known.
+    own_session: Option<u32>,
     memo: Vec<Option<Root>>,
 }
 
@@ -133,6 +137,11 @@ impl Tree<'_> {
             if p.session == 0 {
                 break Root::Windows;
             }
+            // Another signed-in account's process that cannot be read (fast user switching): not
+            // the user's app. Run from session 0 there is no session of the user's to tell by.
+            if !p.readable && self.own_session.is_some_and(|s| s != 0 && s != p.session) {
+                break Root::Windows;
+            }
             let parent = self.parent(cur);
             match parent {
                 Some(q) if self.helper(cur, q) => {
@@ -178,13 +187,13 @@ enum Step {
     Inherit,
 }
 
-/// Each process's root.
-pub fn roots(procs: &[Proc], windows_dir: &str) -> Vec<Root> {
+/// Each process's root; `own_session` is the session VibeMeter runs in, when known.
+pub fn roots(procs: &[Proc], windows_dir: &str, own_session: Option<u32>) -> Vec<Root> {
     let mut by_pid = HashMap::with_capacity(procs.len());
     for (i, p) in procs.iter().enumerate() {
         by_pid.insert(p.pid, i);
     }
-    let mut t = Tree { procs, by_pid, windows_dir, memo: vec![None; procs.len()] };
+    let mut t = Tree { procs, by_pid, windows_dir, own_session, memo: vec![None; procs.len()] };
     (0..procs.len()).map(|i| t.root(i)).collect()
 }
 
@@ -196,8 +205,8 @@ fn key_of(p: &Proc) -> String {
 }
 
 /// The apps (and the Windows group, when anything is in it), in order of first appearance.
-pub fn group(procs: &[Proc], windows_dir: &str) -> Vec<Group> {
-    let rs = roots(procs, windows_dir);
+pub fn group(procs: &[Proc], windows_dir: &str, own_session: Option<u32>) -> Vec<Group> {
+    let rs = roots(procs, windows_dir, own_session);
     let mut out: Vec<Group> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
     for (i, r) in rs.iter().enumerate() {

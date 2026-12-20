@@ -246,7 +246,8 @@ impl Meter {
         };
         self.prev_sys = Some((m.idle_time, m.total_time));
 
-        let groups = group::group(&procs, &raw.windows_dir);
+        let own_session = procs.iter().find(|p| p.pid == raw.own_pid).map(|p| p.session);
+        let groups = group::group(&procs, &raw.windows_dir, own_session);
         let mut apps: Vec<AppStat> = groups.into_iter().map(|g| app_stat(g, &procs, &cpu)).collect();
         for a in &mut apps {
             a.keep = keep_why(a, &procs, raw.own_pid, &raw.windows_dir);
