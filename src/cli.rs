@@ -111,7 +111,7 @@ const APPS: Cmd = Cmd {
         Opt::flag("--processes", "Also list each listed app's processes (members), as app does."),
     ],
     examples: &["apps", "apps --top 10 --sort cpu", "apps --no-windows --processes --out apps.json"],
-    result: concat!("summary (RAM in use and the three biggest apps, names cut to 40 characters), totals { processes, apps (not counting the Windows group), protected, cpus, cpu_pct (the whole machine), ram_total, ram_in_use, committed, commit_limit, engines { private, apps, partial (engine files still being read: the engine numbers may grow), unread (apps whose engine files could not be read) } }, own { pid, private, cpu_core_pct } (this command line itself: Windows counts it inside the app that started it), apps [ ", row_text!(), ", with --processes members [ as app's ], members_total and more ], apps_total, more, rest { apps, private, working_set, processes } (the apps not listed, summed; null when none)."),
+    result: concat!("summary (RAM in use and the three biggest apps, names cut to 40 characters), totals { processes, apps (not counting the Windows group), protected, cpus, cpu_pct (the whole machine), ram_total, ram_in_use, committed, commit_limit, engines { private, apps, partial (engine files still being read: the engine numbers may grow), unread (apps whose engine files could not be read) }, windows_seen (false when no window could be seen from where this runs: see the notes) }, own { pid, private, cpu_core_pct } (this command line itself: Windows counts it inside the app that started it), apps [ ", row_text!(), ", with --processes members [ as app's ], members_total and more ], apps_total, more, rest { apps, private, working_set, processes } (the apps not listed, summed; null when none)."),
     values: &[("tags", TAG_VALUES), ("end_refused", END_VALUES)],
     ..Cmd::EMPTY
 };
@@ -144,7 +144,7 @@ const END: Cmd = Cmd {
         meaning: "The app's key exactly, as apps or app gave it (its exe's path in lower case). A name is not taken: two apps can have the same name, and anyone can give an exe any name.",
     }],
     examples: &["end \"c:\\program files\\videolan\\vlc\\vlc.exe\""],
-    result: "summary (what was ended; the name cut to 40 characters), key, name, processes (how many it had in the fresh sample), ended, gone (had already ended: nothing done to them), refused (Windows would not end them), members [ { pid, started (RFC 3339 with milliseconds), name, outcome (of outcome_values) } ] (its processes, the first ones each instance started first, at most 200), members_total, more. When not all were ended: error with code partial (some refused; state needs_admin when this command line is not elevated, else not_allowed) or refused (none could be: the same states) or changed (state gone: every process had already ended). Refused before anything is ended: not_found (no app running now has that key; state not_a_key when an app has that NAME: give its key), or refused with state of end_refused_values (the window does not offer End app for it).",
+    result: "summary (what was ended; the name cut to 40 characters), key, name, processes (how many it had in the fresh sample), ended, gone (had already ended: nothing done to them), refused (Windows would not end them), members [ { pid, started (RFC 3339 with milliseconds), name, outcome (of outcome_values) } ] (its processes, the first ones each instance started first, at most 200), members_total, more. When not all were ended: error with code partial (some refused; state needs_admin when this command line is not elevated, else not_allowed) or refused (none could be: the same states) or changed (state gone: every process had already ended). Refused before anything is ended: not_found (no app running now has that key; state not_a_key when an app has that NAME: give its key), or refused with state of end_refused_values (the window does not offer End app for it), or refused with state no_desktop (no window can be seen from where this runs, and the app could hold a program the window counts as an app of its own).",
     notes: &[
         "The app is taken as it is in a fresh sample (a helper it started a moment ago goes too), as the window's End app takes it after its question; there is no question here: the caller asked. Each process is ended only if it is still the process with that PID and start, so a PID handed to another program meanwhile is never touched.",
         "The window's keeps hold: never the Windows group, an app with a process Windows marks critical or a service (session 0) process, Windows' own Explorer, or the one app this command line is counted in (end_refused contains_companion: the app whose process started it). Only that app is kept: another app the caller uses, an agent counted as an app of its own among them, can be ended like any other. It never elevates: run from an elevated shell, it ends what the window run as administrator would.",
@@ -239,6 +239,8 @@ const STATES: &[&str] = &[
     // `end`: the window's keeps (`end_word`), a name given for a key, processes Windows would not
     // end for an elevated command line.
     "windows_group", "contains_companion", "critical", "explorer", "not_a_key", "not_allowed",
+    // `end` run where no window can be seen, for an app that could hold an app of its own.
+    "no_desktop",
 ];
 
 /// VibeMeter's command line as `cli_core` takes it.
@@ -261,6 +263,7 @@ pub static APP: core::App = core::App {
         "Run from an elevated shell, it can read the details of elevated programs and services too (their path and engines; protected falls to near 0); not elevated, about a third of the processes are protected: their memory and CPU are still counted.",
         "key and path, the run files and the --samples file hold exe paths, and an exe path holds the name of the user's own folder when the program is installed in it (X:\\Users\\<name>\\AppData\\...): that is how the apps are told apart, so it is not withheld.",
         "This command line is a process too: Windows counts it inside the app that started it (a terminal, a script host, an agent's process), so that app shows a few MB more and can_end false (end_refused contains_companion): end never ends the app it runs inside.",
+        "Windows shows a program only the windows of its own desktop. Run from a service, an SSH session or a scheduled task that runs whether the user is signed in or not, it sees no window, so a program with a window started from another (Notepad++ from a terminal) is counted inside that app, not as an app of its own as in the window: apps says windows_seen false, and end refuses an app that could hold such a program (state no_desktop).",
     ],
     on_panic: Some(mark_failed),
     on_refused: Some(refused_copy),
@@ -1011,6 +1014,7 @@ fn apps_of(f: &Frame, a: &AppsArgs, svc: &Services) -> J {
                     "committed" => t.commit,
                     "commit_limit" => t.commit_limit,
                     "engines" => obj! { "private" => t.engines_private, "apps" => t.engines_apps, "partial" => t.reading > 0, "unread" => t.unread },
+                    "windows_seen" => windows_seen(f),
                 },
             ),
             ("own", own.unwrap_or(J::Null)),
@@ -1093,6 +1097,25 @@ fn app_of(f: &Frame, query: &str, text: bool, svc: &Services) -> Result<J, Failu
 
 // ---------- end (the window's End app) ----------
 
+/// Whether the sample saw any window. Windows shows a process only the windows of its own desktop,
+/// so from a service, an SSH session or a task that runs whether the user is signed in or not it
+/// sees none, and a program is never an app of its own by its window there.
+fn windows_seen(f: &Frame) -> bool {
+    f.procs.iter().any(|p| p.window)
+}
+
+/// With no window seen: whether the app could hold a program that the window, seeing its window,
+/// would count as an app of its own. Grouped again as if every process had a window, it loses a
+/// member; an app of one exe and its helpers never does.
+fn could_split(f: &Frame, a: &AppStat, windows_dir: &str) -> bool {
+    let mut all = f.procs.clone();
+    for p in &mut all {
+        p.window = true;
+    }
+    let own_session = f.procs.iter().find(|p| p.pid == f.own_pid).map(|p| p.session);
+    crate::group::group(&all, windows_dir, own_session).into_iter().find(|g| g.key == a.key).is_none_or(|g| g.members != a.members)
+}
+
 /// `end <key>`: the window's End app (`end_confirmed`): the app as it is in a fresh sample, refused
 /// when the window's keeps hold (`AppStat::keep`, `keep_why`, with this command line as the
 /// measuring process), else each process (roots first, `Frame::idents`) ended by its pid and start
@@ -1101,7 +1124,9 @@ fn app_of(f: &Frame, query: &str, text: bool, svc: &Services) -> Result<J, Failu
 fn end_app(key: &str, svc: &Services) -> Outcome<J> {
     let mut src = (svc.source)();
     // One sample is enough: End app needs who is in the app and its keeps, not the CPU.
-    let f = Meter::new().update(src.sample());
+    let raw = src.sample();
+    let windows_dir = raw.windows_dir.clone();
+    let f = Meter::new().update(raw);
     let q = key.to_lowercase();
     let Some(a) = f.app(&q) else {
         let f2 = Failure::new("not_found", "No app that is running now has that key; nothing was ended.").with_value(OsStr::new(key));
@@ -1110,6 +1135,9 @@ fn end_app(key: &str, svc: &Services) -> Outcome<J> {
     };
     if let Some(k) = a.keep {
         return Outcome::fail(Failure::refused("The window does not offer End app for that app; nothing was ended.", end_word(k)).with_value(OsStr::new(key)));
+    }
+    if !windows_seen(&f) && could_split(&f, a, &windows_dir) {
+        return Outcome::fail(Failure::refused("No window can be seen from here, so this app may hold a program the window counts as an app of its own; nothing was ended.", "no_desktop").with_value(OsStr::new(key)));
     }
     let ids = f.idents(a);
     let mut rows = Vec::new();
