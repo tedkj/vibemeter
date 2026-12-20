@@ -51,7 +51,7 @@ fn main() -> Result<(), slint::PlatformError> {
     #[allow(unused_mut)]
     let mut paths = match &mode {
         vibemeter::portable::Mode::Installed => vibemeter::host::paths(),
-        vibemeter::portable::Mode::Portable { dir } | vibemeter::portable::Mode::ReadOnly { dir } => vibemeter::portable::paths(dir),
+        vibemeter::portable::Mode::Portable { dir } | vibemeter::portable::Mode::ReadOnly { dir, .. } => vibemeter::portable::paths(dir),
     };
     // Live checks and measurements only: the app's folders in a place of the developer's choosing,
     // so nothing touches the real profile. It wins over portable. Never in a shipped build.
@@ -64,8 +64,8 @@ fn main() -> Result<(), slint::PlatformError> {
     // old binding is gone (`dev_probe`).
     #[cfg(feature = "dev-hooks")]
     let paths = dev_probe(paths);
-    // A portable copy whose folder cannot be written reads its saved settings and keeps changes
-    // in memory: never the profile instead.
+    // A portable copy whose folder cannot be written, or whose data folder is behind a link, reads
+    // its saved settings and keeps changes in memory: never the profile instead.
     let prefs = if matches!(mode, vibemeter::portable::Mode::ReadOnly { .. }) {
         vibemeter::prefs::Store::memory_only(paths.config.join("prefs.json"))
     } else {

@@ -682,16 +682,17 @@ fn body(l: Line, call: &Call, svc: &Services) -> Outcome<J> {
     // A fresh portable copy whose window never ran has no VibeMeter-data yet: it is made right
     // before the first write (a background run's files). A failure is left to the run machinery,
     // which then refuses the write in its own words (a write-protected stick, say). A link at that
-    // name is refused for every command that uses the runs folder: the shared library would go
-    // through it.
+    // name, or as `config` or `local` in it, is refused for every command that uses the runs
+    // folder, naming the folder that is the link: the shared library would go through the first,
+    // and the window's own files are behind the others.
     if let Some(dir) = &svc.portable
         && matches!(l, Line::Start(..) | Line::Detached { .. } | Line::Status(_) | Line::Stop(_) | Line::Runs(_))
     {
         if matches!(l, Line::Start(..) | Line::Detached { .. }) {
             let _ = crate::portable::make_data_root(dir);
         }
-        if crate::portable::data_root_is_link(dir) {
-            return Outcome::fail(Failure::refused("VibeMeter-data beside the exe leads elsewhere through a link, which the command line never follows, so nothing was done.", "link").with_path(&dir.join(crate::portable::DATA)));
+        if let Some(link) = crate::portable::data_link(dir) {
+            return Outcome::fail(link_refusal(dir, &link));
         }
     }
     let r = match l {
@@ -711,6 +712,14 @@ fn body(l: Line, call: &Call, svc: &Services) -> Outcome<J> {
         Ok(j) => Outcome::ok(j),
         Err(f) => Outcome::fail(f),
     }
+}
+
+/// The refusal of a portable copy's data folder that is a link (`portable::data_link`): it names
+/// that folder as it sits beside the exe (`VibeMeter-data`, `VibeMeter-data\config` or
+/// `VibeMeter-data\local`), and its path.
+fn link_refusal(dir: &Path, link: &Path) -> Failure {
+    let name = link.strip_prefix(dir).unwrap_or(link).display().to_string();
+    Failure::refused(format!("{name} beside the exe leads elsewhere through a link, which the command line never follows, so nothing was done."), "link").with_path(link)
 }
 
 // ---------- paths: the family's shared guard (`cli_guard`) ----------

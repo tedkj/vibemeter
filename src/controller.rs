@@ -403,13 +403,18 @@ impl App {
         let data = app.svc.mode.dir().map(|d| crate::text::clean_max(&d.join(crate::portable::DATA).to_string_lossy(), 2048)).unwrap_or_default();
         ui.set_portable_tip(s(match &app.svc.mode {
             Mode::Portable { .. } => format!("Settings are kept in {data}. {PORTABLE_TRACE}"),
-            Mode::ReadOnly { .. } => format!("{data} cannot be written: settings are kept until VibeMeter closes. {PORTABLE_TRACE}"),
+            // A link is named as the reason: the folder itself may well be writable, and the
+            // window still reads its settings through it.
+            Mode::ReadOnly { link: Some(link), .. } => format!("{} is a link, so VibeMeter writes nothing there: changes are kept until VibeMeter closes. {PORTABLE_TRACE}", crate::text::clean_max(&link.to_string_lossy(), 2048)),
+            Mode::ReadOnly { link: None, .. } => format!("{data} cannot be written: settings are kept until VibeMeter closes. {PORTABLE_TRACE}"),
             Mode::Installed => String::new(),
         }));
         app.wire(ui);
         app.show_prefs();
         if app.store.broken() {
-            app.toast("prefs.json could not be read: the settings are back to their defaults, and the old file will be kept as prefs.json.broken", ToastKind::Error);
+            // A store that writes nothing never keeps the file aside: it is left as it is.
+            let then = if app.store.is_memory_only() { "the file is left as it is" } else { "the old file will be kept as prefs.json.broken" };
+            app.toast(&format!("prefs.json could not be read: the settings are back to their defaults, and {then}"), ToastKind::Error);
         }
         if matches!(app.svc.mode, Mode::ReadOnly { .. }) {
             app.toast("Portable, read-only: settings will not be kept.", ToastKind::Info);

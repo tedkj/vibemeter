@@ -25,8 +25,9 @@ pub enum Mode {
     Installed,
     /// Portable, settings beside the exe.
     Portable { dir: PathBuf },
-    /// Portable, but the exe's folder cannot be written: settings in memory only.
-    ReadOnly { dir: PathBuf },
+    /// Portable, but the exe's folder cannot be written, or `link` (`VibeMeter-data`, or `config`
+    /// or `local` in it) is a link that is never written through: settings in memory only.
+    ReadOnly { dir: PathBuf, link: Option<PathBuf> },
 }
 
 impl Mode {
@@ -38,7 +39,7 @@ impl Mode {
     pub fn dir(&self) -> Option<&Path> {
         match self {
             Mode::Installed => None,
-            Mode::Portable { dir } | Mode::ReadOnly { dir } => Some(dir),
+            Mode::Portable { dir } | Mode::ReadOnly { dir, .. } => Some(dir),
         }
     }
 }
@@ -210,25 +211,29 @@ pub fn strip_verbatim(units: &[u16]) -> PathBuf {
 }
 
 /// The mode for an exe at `exe` (its final path). The window's alone: it writes a probe file. A
-/// `VibeMeter-data` that is a link counts as a folder that cannot be written: nothing is written
-/// through it.
+/// `VibeMeter-data` that is a link, or whose `config` or `local` folder is one, makes the copy
+/// read-only as a folder that cannot be written does, and is named as the reason: nothing is
+/// written through it. Looked at once, at start.
 pub fn detect(exe: &Path) -> Mode {
     let Some(dir) = exe.parent().map(Path::to_path_buf) else { return Mode::Installed };
     if !(has_marker(&dir) || on_removable(exe)) {
         return Mode::Installed;
     }
-    if !data_root_is_link(&dir) && writable(&dir) { Mode::Portable { dir } } else { Mode::ReadOnly { dir } }
+    let link = data_link(&dir);
+    if link.is_none() && writable(&dir) { Mode::Portable { dir } } else { Mode::ReadOnly { dir, link } }
 }
 
-/// Whether `<dir>\VibeMeter-data` is a link (a junction or a symbolic link). The shared library
-/// takes no link from the data folders down, but this one sits above them, where the library goes
-/// through a junction to a local disk (a profile moved by one works): so the window and the
-/// command line refuse such a link themselves, or anyone holding the stick could send their
-/// writes into another folder.
-pub fn data_root_is_link(dir: &Path) -> bool {
+/// The first of `<dir>\VibeMeter-data`, and `config` and `local` right under it, that is a link
+/// (a junction or a symbolic link). The shared library takes no link from the data folders down,
+/// but `VibeMeter-data` sits above them, where the library goes through a junction to a local
+/// disk (a profile moved by one works), and the window writes its settings by plain paths: so
+/// the window and the command line refuse such a link themselves, or anyone holding the stick
+/// could send their writes into another folder.
+pub fn data_link(dir: &Path) -> Option<PathBuf> {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-    std::fs::symlink_metadata(dir.join(DATA)).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    let data = dir.join(DATA);
+    [data.clone(), data.join("config"), data.join("local")].into_iter().find(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0))
 }
 
 /// The app's folders of a portable copy: `config` for the settings, `local` for the rest.
@@ -239,7 +244,7 @@ pub fn paths(dir: &Path) -> crate::host::Paths {
 
 /// The command line, right before its first write into a portable copy's folders: makes
 /// `<dir>\VibeMeter-data` itself, that one folder only (never a folder above it), so a fresh copy
-/// whose window never ran can write too. A folder already there is fine (`data_root_is_link` then
+/// whose window never ran can write too. A folder already there is fine (`data_link` then
 /// says whether it may be used). Nothing is followed or written through here: the shared library
 /// walks the folders down from the drive afterwards (from `config` and `local` down no link at
 /// all is taken).
