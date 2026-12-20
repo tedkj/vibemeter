@@ -32,7 +32,8 @@ Run from a USB stick (or with a file named `portable` next to the exe) it keeps 
 `VibeMeter-data` beside the exe instead: settings in `config`, the command line's run files in
 `local\runs`. Nothing goes to the PC's profile or registry then, but Windows still records that a
 program ran (Prefetch, recent-programs lists), and ending an app is a change you make on that PC.
-A stick that cannot be written keeps the settings it has, and changes last until VibeMeter closes.
+A copy on the drive that holds Windows or your AppData folder is never taken for a stick: only a
+file named `portable` makes it portable. A stick that cannot be written keeps the settings it has, and changes last until VibeMeter closes.
 
 Uninstalling removes the app's files, its Start menu shortcut and its entry in Installed apps. It
 leaves `%APPDATA%\com.tedkj.vibemeter` (settings) and `%LOCALAPPDATA%\com.tedkj.vibemeter` (the
