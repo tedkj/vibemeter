@@ -1653,24 +1653,29 @@ impl Watch<'_> {
         }
     }
 
-    /// Wait until `until` (ms since 1970); a background watch looks for a stop request meanwhile
-    /// and saves its file. True when asked to stop.
-    fn wait(&mut self, until: i64) -> bool {
+    /// Wait until `until` (ms since 1970), but sleep no longer than `most` ms in all, so a clock set
+    /// back does not hold the watch for the size of the jump; a background watch looks for a stop
+    /// request meanwhile and saves its file. True when asked to stop.
+    fn wait(&mut self, until: i64, most: u64) -> bool {
+        let mut slept: u64 = 0;
         loop {
             if let Some(l) = self.live {
                 if cli_runs::pending(&l.cfg, &l.id, "stop") {
                     return true;
                 }
                 let now = (self.svc.now_ms)();
-                if self.saved_at.is_none_or(|t| now >= t + SAVE_MS as i64) {
+                // A clock set back saves now instead of when it has caught up again.
+                if self.saved_at.is_none_or(|t| now >= t + SAVE_MS as i64 || now < t) {
                     self.save(RunState::Running, None);
                 }
             }
-            let left = until - (self.svc.now_ms)();
+            let left = (until - (self.svc.now_ms)()).min(most.saturating_sub(slept) as i64);
             if left <= 0 {
                 return false;
             }
-            (self.svc.pause)(if self.live.is_some() { (left as u64).min(POLL_MS) } else { left as u64 });
+            let step = if self.live.is_some() { (left as u64).min(POLL_MS) } else { left as u64 };
+            (self.svc.pause)(step);
+            slept += step;
         }
     }
 
@@ -1679,19 +1684,23 @@ impl Watch<'_> {
         if self.k == 0 {
             self.first_sample();
         }
+        let step = self.a.interval_ms as i64;
         let mut n: i64 = 1;
         loop {
-            let tick = (self.from_ms + n * self.a.interval_ms as i64).min(self.to_ms);
-            if self.wait(tick) {
+            let tick = (self.from_ms + n * step).min(self.to_ms);
+            if self.wait(tick, self.a.interval_ms) {
                 return RunState::Stopped;
             }
             let f = self.meter.update(self.src.sample());
             let now = (self.svc.now_ms)();
             self.record(&f, now);
-            if tick >= self.to_ms {
+            // The end reached, or passed while the PC slept: the window is over.
+            if tick >= self.to_ms || now >= self.to_ms {
                 return RunState::Done;
             }
-            n += 1;
+            // Ticks missed while the PC slept or the clock jumped ahead are not made up back to
+            // back: the sample just taken covers the gap, and the next is the first tick after now.
+            n = (n + 1).max((now - self.from_ms) / step + 1);
         }
     }
 
