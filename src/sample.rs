@@ -44,7 +44,8 @@ pub struct AppStat {
 /// what to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keep {
-    /// The Windows group: Windows' own processes and services.
+    /// The Windows group: Windows' own processes and services, and what runs in another signed-in
+    /// account's session that cannot be read.
     WindowsGroup,
     /// It holds the measuring process itself: the VibeMeter window, or (from the command line)
     /// the command line, which Windows counts inside the app that started it (a terminal).
@@ -59,7 +60,7 @@ impl Keep {
     /// The window's words for it (End app's tip), unchanged.
     pub fn sentence(self) -> &'static str {
         match self {
-            Keep::WindowsGroup => "Windows' own processes and services are not ended from here",
+            Keep::WindowsGroup => "Windows' own processes and services, and apps of other signed-in accounts, are not ended from here",
             Keep::Itself => "This is VibeMeter itself: close its window instead",
             Keep::Critical => "It includes a process Windows needs to keep running",
             Keep::Explorer => "Windows Explorer is the desktop and the taskbar",

@@ -1284,7 +1284,7 @@ impl App {
             tag_b: s(names.get(1).copied().unwrap_or("")),
             tag_more: s(if names.len() > 2 { format!("+{}", names.len() - 2) } else { String::new() }),
             vibeware: a.tags.has(tags::Tags::VIBEWARE),
-            about: s(if a.windows { "Windows' own processes and services".to_string() } else { about }),
+            about: s(if a.windows { "Windows' own processes and services, and apps of other signed-in accounts".to_string() } else { about }),
             path: s(a.path.as_deref().map(crate::procs::shown_path).unwrap_or_else(|| if a.windows { String::new() } else { "Its path cannot be read (protected)".into() })),
             private: s(bytes(a.private)),
             working_set: s(bytes(a.working_set)),
