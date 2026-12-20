@@ -18,7 +18,8 @@ name = "vibemeter"
 path = "src/main.rs"
 
 # VibeMeter-cli.exe, the command line for scripts and AI agents: a console program beside the
-# window's exe, that only measures (src/cli.rs). tests/pe.rs checks it is the one other bin.
+# window's exe, that measures and, as the window's End app does, ends one app by its key when
+# asked (src/cli.rs). tests/pe.rs checks it is the one other bin.
 [[bin]]
 name = "vibemeter-cli"
 path = "src/bin/vibemeter-cli.rs"
@@ -45,8 +46,7 @@ serde_json = "1"
 # crate and key). No dependencies of its own.
 minisign-verify = "0.3"
 # The command line's shared plumbing (cli_core, cli_guard, cli_runs): one library for every
-# VibeWare app. A path while the library is unpublished; a pinned commit of its repository
-# from the first release that uses it.
+# VibeWare app, taken from its public repository at one pinned commit.
 vibeware-cli = { git = "https://github.com/tedkj/vibeware-cli", rev = "a9bdcd9a4a732d18f990930d1c71dce21ea2d20d" }
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",

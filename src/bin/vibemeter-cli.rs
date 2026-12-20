@@ -1,6 +1,7 @@
 // VibeMeter-cli.exe: VibeMeter's command line for scripts and AI agents (src/cli.rs). A console
 // program beside the window's exe, so every shell waits for it and reads its stdout; it never makes
-// a window, and it only measures (End app stays in the window).
+// a window. It measures, and, as the window's End app does, ends one app by its key when asked
+// (`end <key>`).
 
 fn main() {
     // DLL hardening, first of all, as in the window's exe: every DLL loaded from
