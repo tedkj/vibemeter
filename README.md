@@ -80,7 +80,8 @@ Memory is private bytes (what Task Manager calls the commit size), summed over a
 CPU is a share of all cores (`cpu_pct`) or of one core (`cpu_core_pct`). Numbers are raw: bytes,
 percent, milliseconds. Where the window would not offer End app, `end_refused` says why as a word
 (`windows_group`, `critical`, `explorer`, `contains_companion`), and `end` refuses with that word
-as its `error.state` before anything is ended. The command line is a process too: Windows counts
+as its `error.state` before anything is ended. Run where no window can be seen (an SSH session, a
+service), an app that could hold another program with a window says `no_desktop` the same way. The command line is a process too: Windows counts
 it inside the app that started it (your terminal), which therefore shows a few MB more and
 `contains_companion`, so `end` never ends the app it runs inside (only that one app is kept: an
 agent counted as an app of its own can be ended like any other). `end` asks no question (the
