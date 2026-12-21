@@ -7,7 +7,7 @@
 //! `--type=` processes, the WebView2 runtime, console hosts, Qt WebEngine and CEF
 //! subprocesses, and any windowless child running its parent's own exe (Firefox, Explorer)
 //! join their parent. Services, session 0 and Windows' own processes go to the Windows group, and
-//! so does what runs in another signed-in account's session that VibeMeter cannot read: none of it
+//! so does what runs in another signed-in account's session, readable or not: none of it
 //! is the user's own app, and none of it could be ended from here.
 //! A parent link counts only when the parent started before the child: a PID reused by a
 //! newer process never adopts an older one's children. Several instances of one program
@@ -137,9 +137,11 @@ impl Tree<'_> {
             if p.session == 0 {
                 break Root::Windows;
             }
-            // Another signed-in account's process that cannot be read (fast user switching): not
-            // the user's app. Run from session 0 there is no session of the user's to tell by.
-            if !p.readable && self.own_session.is_some_and(|s| s != 0 && s != p.session) {
+            // Another signed-in account's process (fast user switching): never the user's app, even
+            // when an elevated VibeMeter can read it, so End app never takes it with a copy of the
+            // same exe in this session. Run from session 0 there is no session of the user's to
+            // tell by.
+            if self.own_session.is_some_and(|s| s != 0 && s != p.session) {
                 break Root::Windows;
             }
             let parent = self.parent(cur);

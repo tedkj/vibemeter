@@ -45,7 +45,7 @@ pub struct AppStat {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keep {
     /// The Windows group: Windows' own processes and services, and what runs in another signed-in
-    /// account's session that cannot be read.
+    /// account's session.
     WindowsGroup,
     /// It holds the measuring process itself: the VibeMeter window, or (from the command line)
     /// the command line, which Windows counts inside the app that started it (a terminal).
