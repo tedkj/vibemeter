@@ -103,7 +103,7 @@ pub struct Proc {
     /// A handle could be opened for its details; false: "protected" (only the counts are known).
     pub readable: bool,
     pub cmd: Cmd,
-    /// It has a visible, uncloaked, unowned top-level window.
+    /// It has a visible, unowned top-level window, on this virtual desktop or another.
     pub window: bool,
     /// Windows marks it critical (ending it stops the system).
     pub critical: bool,
@@ -744,10 +744,19 @@ mod win {
         m
     }
 
-    /// PIDs that own a visible, uncloaked, unowned top-level window (what the taskbar shows).
+    /// A window DWM hides (`cloaked`, DWMWA_CLOAKED's value) that is no window of an app's: one its
+    /// own program hides, or a store app's frame or window kept ready while the app is not open. The
+    /// shell also cloaks every window on another virtual desktop: those are the app's as any other.
+    fn hidden(cloaked: u32, class: &str) -> bool {
+        use windows_sys::Win32::Graphics::Dwm::DWM_CLOAKED_SHELL;
+        cloaked != 0 && (cloaked != DWM_CLOAKED_SHELL || matches!(class, "ApplicationFrameWindow" | "Windows.UI.Core.CoreWindow"))
+    }
+
+    /// PIDs that own a visible, unowned top-level window that is not `hidden` (what the taskbar
+    /// shows, on every virtual desktop).
     pub fn window_pids() -> HashSet<u32> {
         use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-        use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsWindowVisible};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GW_OWNER, GetClassNameW, GetWindow, GetWindowThreadProcessId, IsWindowVisible};
         unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> windows_sys::core::BOOL {
             unsafe {
                 if IsWindowVisible(hwnd) == 0 || !GetWindow(hwnd, GW_OWNER).is_null() {
@@ -756,7 +765,11 @@ mod win {
                 let mut cloaked = 0u32;
                 let r = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, (&mut cloaked as *mut u32).cast(), 4);
                 if r == 0 && cloaked != 0 {
-                    return 1;
+                    let mut class = [0u16; 64];
+                    let n = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32).max(0) as usize;
+                    if hidden(cloaked, &String::from_utf16_lossy(&class[..n])) {
+                        return 1;
+                    }
                 }
                 let mut pid = 0u32;
                 GetWindowThreadProcessId(hwnd, &mut pid);
