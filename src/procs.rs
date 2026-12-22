@@ -289,13 +289,17 @@ const DETAIL_TRIES: u8 = 3;
 /// life). Each new process of that exe tries again: nothing is cached from a failure.
 const FILES_TRIES: u8 = 3;
 
+/// A file's last write time and size.
+type Stamp = (u64, u64);
+
 /// The real system. Keeps what does not change during a process's life, per identity.
 pub struct System {
     clock: std::time::Instant,
     windows_dir: String,
     own_pid: u32,
     facts: HashMap<Ident, Facts>,
-    versions: HashMap<String, Option<Arc<Version>>>,
+    /// Per exe path (lower case), with the file's stamp when it was read (`win::stamp`).
+    versions: HashMap<String, (Option<Stamp>, Option<Arc<Version>>)>,
     dirs: HashMap<String, Dir>,
     /// Engine modules per exe path (lower case): one look per program, not per process (a
     /// build starts the same compiler hundreds of times).
@@ -357,10 +361,15 @@ impl System {
 
     /// The exe's version info, cached per exe (`path` its text, `exe` the exact path it is
     /// read by). A read that failed (the file in use, access denied) is unknown,
-    /// never "none": not cached, tried again.
+    /// never "none": not cached, tried again. An exe replaced by an update has another stamp and
+    /// is read again for the next process of it; one that cannot be looked at now, a share's, or
+    /// the command line's (which never goes by the path's text) keeps what was read.
     fn version_of(&mut self, path: &str, exe: &std::ffi::OsStr) -> Result<Option<Arc<Version>>, ()> {
         let key = path.to_lowercase();
-        if let Some(v) = self.versions.get(&key) {
+        let stamp = if !self.guarded && win::is_local(path) { win::stamp(std::path::Path::new(exe)) } else { None };
+        if let Some((read_at, v)) = self.versions.get(&key)
+            && (stamp.is_none() || stamp == *read_at)
+        {
             return Ok(v.clone());
         }
         let v = if self.guarded {
@@ -370,7 +379,7 @@ impl System {
         } else {
             None
         };
-        self.versions.insert(key, v.clone());
+        self.versions.insert(key, (stamp, v.clone()));
         Ok(v)
     }
 
@@ -939,6 +948,12 @@ mod win {
         };
         let root = wide(root);
         unsafe { GetDriveTypeW(root.as_ptr()) != DRIVE_REMOTE }
+    }
+
+    /// A file's stamp: an exe replaced under the same name has another.
+    pub fn stamp(p: &std::path::Path) -> Option<super::Stamp> {
+        use std::os::windows::fs::MetadataExt;
+        std::fs::metadata(p).ok().map(|m| (m.last_write_time(), m.file_size()))
     }
 
     /// Whether a file is there: None when the look failed (access denied, a share's hiccup):
