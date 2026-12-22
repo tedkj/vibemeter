@@ -1114,7 +1114,21 @@ mod win {
         if critical != 0 {
             return Term::Refused;
         }
-        if unsafe { TerminateProcess(h.0, 1) } != 0 { Term::Ended } else { Term::Refused }
+        kill(&h)
+    }
+
+    /// End the process behind an open handle. Windows also answers "access denied" for one that has
+    /// just ended by itself (a helper going down with its app), so it is looked at once more
+    /// before it counts as refused.
+    fn kill(h: &Handle) -> Term {
+        // SAFETY: an open process handle; nothing else is handed over.
+        if unsafe { TerminateProcess(h.0, 1) } != 0 {
+            Term::Ended
+        } else if exited(h) {
+            Term::Gone
+        } else {
+            Term::Refused
+        }
     }
 
     /// A process that could not be opened even to look at, by Windows' error: access denied means
