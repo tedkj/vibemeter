@@ -57,14 +57,23 @@ pub fn is_vibeware(p: &Proc) -> bool {
 
 /// The engines an app's processes run.
 pub fn app_tags(members: &[&Proc], roots: &[&Proc]) -> Tags {
+    collect_tags(members.iter().copied(), roots.iter().copied())
+}
+
+/// The sampler already has indexes into its process list. Read them without making
+/// separate lists of member and root references for every app.
+pub(crate) fn collect_tags<'a>(members: impl Iterator<Item = &'a Proc>, roots: impl Iterator<Item = &'a Proc>) -> Tags {
     let mut t = 0u16;
     let mut chromium_kids = false;
     let mut cef_dir = false;
-    let mut electron = roots.iter().any(|r| r.dir.electron);
+    let mut electron = false;
     // Who made the app is its own exe's business: a VibeWare tool run from a terminal does not
     // make the terminal VibeWare.
-    if roots.iter().any(|r| is_vibeware(r)) {
-        t |= Tags::VIBEWARE;
+    for r in roots {
+        electron |= r.dir.electron;
+        if is_vibeware(r) {
+            t |= Tags::VIBEWARE;
+        }
     }
     for p in members {
         let name = lower(&p.name);

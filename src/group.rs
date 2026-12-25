@@ -14,6 +14,7 @@
 //! (two Notepads) are one app.
 
 use crate::procs::Proc;
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// Exes that are always part of the app that started them.
@@ -99,12 +100,11 @@ impl Tree<'_> {
 
     fn helper(&self, i: usize, parent: usize) -> bool {
         let p = &self.procs[i];
+        if p.cmd.typ.is_some() || p.cmd.webview || p.cmd.content {
+            return true;
+        }
         let name = lower(&p.name);
-        HELPERS.contains(&name.as_str())
-            || p.cmd.typ.is_some()
-            || p.cmd.webview
-            || p.cmd.content
-            || (!p.window && name == lower(&self.procs[parent].name))
+        HELPERS.contains(&name.as_str()) || (!p.window && name == lower(&self.procs[parent].name))
     }
 
     fn launcher(&self, i: usize) -> bool {
@@ -120,11 +120,10 @@ impl Tree<'_> {
         SHELL_HOSTS.contains(&lower(&self.procs[i].name).as_str()) && self.system(i)
     }
 
-    fn root(&mut self, i: usize) -> Root {
+    fn root(&mut self, i: usize, chain: &mut Vec<(usize, Step)>) -> Root {
         // Walk up to the first process whose answer does not depend on its parent's (or is
         // known), then hand the answers back down. Parents start strictly earlier, so the walk
         // ends; the length cap only guards against a corrupt list.
-        let mut chain = Vec::new();
         let mut cur = i;
         let answer = loop {
             if let Some(r) = self.memo[cur] {
@@ -161,7 +160,7 @@ impl Tree<'_> {
         };
         self.memo[cur] = Some(answer);
         let mut r = answer;
-        for (j, step) in chain.into_iter().rev() {
+        for (j, step) in chain.drain(..).rev() {
             r = match (step, r) {
                 (Step::Join, r) => r,
                 // Started by Windows itself: Windows too, unless it is an app's exe.
@@ -196,7 +195,9 @@ pub fn roots(procs: &[Proc], windows_dir: &str, own_session: Option<u32>) -> Vec
         by_pid.insert(p.pid, i);
     }
     let mut t = Tree { procs, by_pid, windows_dir, own_session, memo: vec![None; procs.len()] };
-    (0..procs.len()).map(|i| t.root(i)).collect()
+    // Reuse the space for each parent walk, including the many one-step walks for helpers.
+    let mut chain = Vec::new();
+    (0..procs.len()).map(|i| t.root(i, &mut chain)).collect()
 }
 
 fn key_of(p: &Proc) -> String {
@@ -210,18 +211,18 @@ fn key_of(p: &Proc) -> String {
 pub fn group(procs: &[Proc], windows_dir: &str, own_session: Option<u32>) -> Vec<Group> {
     let rs = roots(procs, windows_dir, own_session);
     let mut out: Vec<Group> = Vec::new();
-    let mut index: HashMap<String, usize> = HashMap::new();
-    for (i, r) in rs.iter().enumerate() {
-        let (key, windows, root) = match *r {
-            Root::Windows => (WINDOWS.to_string(), true, None),
-            Root::App(a) => (key_of(&procs[a]), false, Some(a)),
+    let mut index = HashMap::new();
+    for (i, r) in rs.into_iter().enumerate() {
+        let key = match r {
+            Root::Windows => Cow::Borrowed(WINDOWS),
+            Root::App(a) => Cow::Owned(key_of(&procs[a])),
         };
-        let g = *index.entry(key.clone()).or_insert_with(|| {
-            out.push(Group { key, windows, roots: Vec::new(), members: Vec::new() });
+        let g = *index.entry(key).or_insert_with_key(|key| {
+            out.push(Group { key: key.to_string(), windows: r == Root::Windows, roots: Vec::new(), members: Vec::new() });
             out.len() - 1
         });
         out[g].members.push(i);
-        if root == Some(i) {
+        if r == Root::App(i) {
             out[g].roots.push(i);
         }
     }

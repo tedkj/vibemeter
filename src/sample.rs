@@ -280,26 +280,36 @@ impl Meter {
 }
 
 fn app_stat(g: Group, procs: &[Proc], cpu: &[Option<f64>]) -> AppStat {
-    let plain: Vec<&Proc> = g.members.iter().map(|&i| &procs[i]).collect();
     let root = g.roots.first().map(|&r| &procs[r]);
     let name = if g.windows { "Windows".to_string() } else { root.map(tags::app_name).unwrap_or_default() };
     let tags = if g.windows {
         Tags(0)
     } else {
-        let roots: Vec<&Proc> = g.roots.iter().map(|&r| &procs[r]).collect();
-        tags::app_tags(&plain, &roots)
+        tags::collect_tags(g.members.iter().map(|&i| &procs[i]), g.roots.iter().map(|&i| &procs[i]))
     };
-    let cpus: Vec<f64> = g.members.iter().filter_map(|&i| cpu[i]).collect();
+    let (mut private, mut working_set, mut threads, mut handles, mut protected) = (0, 0, 0, 0, 0);
+    let mut total_cpu = None;
+    for &i in &g.members {
+        let p = &procs[i];
+        private += p.private;
+        working_set += p.working_set;
+        threads += u64::from(p.threads);
+        handles += u64::from(p.handles);
+        protected += usize::from(!p.readable);
+        if let Some(c) = cpu[i] {
+            total_cpu = Some(total_cpu.unwrap_or(0.0) + c);
+        }
+    }
     AppStat {
         name,
         windows: g.windows,
         tags,
-        private: plain.iter().map(|p| p.private).sum(),
-        working_set: plain.iter().map(|p| p.working_set).sum(),
-        cpu: (!cpus.is_empty()).then(|| cpus.iter().sum()),
-        threads: plain.iter().map(|p| p.threads as u64).sum(),
-        handles: plain.iter().map(|p| p.handles as u64).sum(),
-        protected: plain.iter().filter(|p| !p.readable).count(),
+        private,
+        working_set,
+        cpu: total_cpu,
+        threads,
+        handles,
+        protected,
         path: if g.windows { None } else { root.and_then(|r| r.path.clone()) },
         exe: if g.windows { None } else { root.and_then(|r| r.exe.clone()) },
         version: if g.windows { None } else { root.and_then(|r| r.version.clone()) },
