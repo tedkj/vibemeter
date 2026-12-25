@@ -1594,9 +1594,10 @@ struct Watch<'a> {
 /// begins (`first_sample`, after a background copy has taken its place).
 fn begin<'a>(a: &'a WatchArgs, svc: &'a Services, live: Option<&'a Live>) -> Result<Watch<'a>, Failure> {
     let mut src = (svc.source)();
-    let mut meter = Meter::new();
     let now = (svc.now_ms)();
-    let followed = if a.apps.is_empty() { Vec::new() } else { resolve(&meter.update(src.sample()), &a.apps)? };
+    // Resolving names may happen long before the first recorded sample.
+    let followed = if a.apps.is_empty() { Vec::new() } else { resolve(&Meter::new().update(src.sample()), &a.apps)? };
+    let meter = Meter::new();
     Ok(Watch {
         a,
         svc,
@@ -1789,8 +1790,12 @@ impl Watch<'_> {
             keys.into_iter().filter_map(|k| self.aggs.get(k)).map(row).collect()
         };
         let run = state.and(self.live).map(|l| RunMeta { id: l.id.clone(), file: l.shown.clone(), pid: Some(std::process::id()), pid_started: cli_runs::own_start(), from: iso(self.from_ms), to: iso(self.to_ms) });
-        // A stopped watch's window ends at its last sample; a going one's at its planned end.
-        let to = if state == Some(RunState::Stopped) { self.last_ms } else { self.to_ms };
+        // Include a final wake sample past the deadline. Keep the original schedule in run.
+        let to = match state {
+            Some(RunState::Stopped) => self.last_ms,
+            Some(RunState::Done) => self.last_ms.max(self.to_ms),
+            _ => self.to_ms,
+        };
         Report {
             state,
             run,
