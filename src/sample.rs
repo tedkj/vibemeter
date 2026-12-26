@@ -131,18 +131,32 @@ pub struct History {
     series: HashMap<String, VecDeque<u32>>,
 }
 
+// Keep the last growth from doubling every app's history to 1,024 slots.
+fn push_point<T>(queue: &mut VecDeque<T>, value: T) {
+    if queue.len() == HISTORY_MAX {
+        queue.pop_front();
+    } else if queue.len() == queue.capacity() && queue.len() > HISTORY_MAX / 2 {
+        queue.reserve_exact(HISTORY_MAX - queue.len());
+    }
+    queue.push_back(value);
+}
+
 impl History {
     pub fn push(&mut self, at_ms: u64, values: &[(&str, u64)]) {
-        self.times.push_back(at_ms);
-        while self.times.len() > HISTORY_MAX || self.times.front().is_some_and(|&t| t + HISTORY_MS < at_ms) {
+        push_point(&mut self.times, at_ms);
+        while self.times.front().is_some_and(|&t| t + HISTORY_MS < at_ms) {
             self.times.pop_front();
         }
         let keep: HashSet<&str> = values.iter().map(|(k, _)| *k).collect();
         self.series.retain(|k, _| keep.contains(k.as_str()));
         let n = self.times.len();
         for (k, v) in values {
-            let s = self.series.entry(k.to_string()).or_default();
-            s.push_back((v / 1024).min(u32::MAX as u64) as u32);
+            // Most keys reappear every tick. Allocate a name only on the first sample.
+            let s = match self.series.get_mut(*k) {
+                Some(points) => points,
+                None => self.series.entry((*k).to_owned()).or_default(),
+            };
+            push_point(s, (v / 1024).min(u32::MAX as u64) as u32);
             while s.len() > n {
                 s.pop_front();
             }
@@ -152,8 +166,12 @@ impl History {
     /// The app's points: (ms, bytes), oldest first.
     pub fn series(&self, key: &str) -> Vec<(u64, u64)> {
         let Some(s) = self.series.get(key) else { return Vec::new() };
+        self.points(s).collect()
+    }
+
+    fn points<'a>(&'a self, s: &'a VecDeque<u32>) -> impl ExactSizeIterator<Item = (u64, u64)> {
         let skip = self.times.len() - s.len();
-        self.times.iter().skip(skip).zip(s.iter()).map(|(&t, &v)| (t, v as u64 * 1024)).collect()
+        self.times.iter().skip(skip).zip(s.iter()).map(|(&t, &v)| (t, v as u64 * 1024))
     }
 
     pub fn newest(&self) -> Option<u64> {
@@ -165,7 +183,8 @@ impl History {
     pub fn buckets(&self, key: &str, now: u64, n: usize, bucket_ms: u64) -> Vec<Option<u64>> {
         let mut out = vec![None; n];
         let from = now as i64 - (n as u64 * bucket_ms) as i64;
-        for (t, v) in self.series(key) {
+        let Some(s) = self.series.get(key) else { return out };
+        for (t, v) in self.points(s) {
             let rel = t as i64 - from;
             if rel <= 0 {
                 continue;
